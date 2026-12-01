@@ -362,7 +362,6 @@ from PyQt6.QtGui import (
     QLinearGradient,
     QBrush,
     QPen,
-    QRadialGradient,
 )
 from PyQt6.QtWidgets import (
     QApplication,
@@ -4136,7 +4135,7 @@ class PlayerBar(QFrame):
 
 
 class WaveBackground(QWidget):
-    """Paint the golden wave and a very soft, slow ambient glow."""
+    """Paint the golden base wave with slow, flowing aurora-like ribbons."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -4144,7 +4143,7 @@ class WaveBackground(QWidget):
         self.setAutoFillBackground(False)
         self._ambient_phase = 0.0
         self._ambient_timer = QTimer(self)
-        self._ambient_timer.setInterval(70)
+        self._ambient_timer.setInterval(60)
         self._ambient_timer.timeout.connect(self._advance_ambient)
 
     def set_ambient_enabled(self, enabled: bool) -> None:
@@ -4155,8 +4154,75 @@ class WaveBackground(QWidget):
             self._ambient_timer.stop()
 
     def _advance_ambient(self) -> None:
-        self._ambient_phase = (self._ambient_phase + 0.018) % (2.0 * math.pi)
+        self._ambient_phase = (self._ambient_phase + 0.014) % (2.0 * math.pi)
         self.update()
+
+    @staticmethod
+    def _wave_height(
+        x: float,
+        width: float,
+        base_y: float,
+        amplitude: float,
+        phase: float,
+        cycles: float,
+    ) -> float:
+        position = x / max(1.0, width)
+        main = math.sin(position * 2.0 * math.pi * cycles + phase)
+        secondary = math.sin(position * math.pi * cycles + phase * 0.63 + 0.8)
+        return base_y + amplitude * (main * 0.78 + secondary * 0.22)
+
+    def _wave_band(
+        self,
+        width: float,
+        height: float,
+        *,
+        base_ratio: float,
+        amplitude_ratio: float,
+        depth_ratio: float,
+        phase: float,
+        cycles: float,
+        colors: tuple[QColor, QColor, QColor, QColor, QColor],
+    ) -> tuple[QPainterPath, QLinearGradient]:
+        base_y = height * base_ratio
+        amplitude = height * amplitude_ratio
+        depth = height * depth_ratio
+        divisions = 6
+        step = width / divisions
+
+        def upper_y(x: float) -> float:
+            return self._wave_height(x, width, base_y, amplitude, phase, cycles)
+
+        def lower_y(x: float) -> float:
+            return (
+                self._wave_height(
+                    x, width, base_y + depth, amplitude * 0.68,
+                    phase + 1.15, cycles * 0.88,
+                )
+            )
+
+        path = QPainterPath()
+        path.moveTo(0.0, upper_y(0.0))
+
+        for index in range(divisions):
+            x0 = index * step
+            x1 = (index + 1) * step
+            c1 = x0 + step / 3.0
+            c2 = x0 + step * 2.0 / 3.0
+            path.cubicTo(c1, upper_y(c1), c2, upper_y(c2), x1, upper_y(x1))
+
+        path.lineTo(width, lower_y(width))
+        for index in range(divisions - 1, -1, -1):
+            x0 = index * step
+            x1 = (index + 1) * step
+            c1 = x1 - step / 3.0
+            c2 = x1 - step * 2.0 / 3.0
+            path.cubicTo(c1, lower_y(c1), c2, lower_y(c2), x0, lower_y(x0))
+        path.closeSubpath()
+
+        gradient = QLinearGradient(0.0, base_y, width, base_y + depth)
+        for position, color in zip((0.0, 0.24, 0.50, 0.76, 1.0), colors):
+            gradient.setColorAt(position, color)
+        return path, gradient
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -4170,6 +4236,7 @@ class WaveBackground(QWidget):
         base.setColorAt(1.0, QColor("#19191d"))
         painter.fillRect(self.rect(), base)
 
+        # The existing gold wave remains part of Local Music's visual identity.
         wave = QPainterPath()
         wave.moveTo(0, height * 0.72)
         wave.cubicTo(
@@ -4197,18 +4264,69 @@ class WaveBackground(QWidget):
         painter.restore()
 
         if self._ambient_timer.isActive():
-            center_x = width * (
-                0.64 + 0.08 * math.sin(self._ambient_phase)
+            phase = self._ambient_phase
+
+            # Broad ribbons flow across the library page. Their contours move
+            # horizontally like a slow aurora, not outward from a focal point.
+            bands = (
+                {
+                    "base_ratio": 0.55,
+                    "amplitude_ratio": 0.075,
+                    "depth_ratio": 0.19,
+                    "phase": phase,
+                    "cycles": 1.10,
+                    "colors": (
+                        QColor(110, 53, 105, 3),
+                        QColor(181, 112, 43, 13),
+                        QColor(255, 220, 75, 23),
+                        QColor(197, 126, 54, 15),
+                        QColor(126, 57, 110, 4),
+                    ),
+                },
+                {
+                    "base_ratio": 0.64,
+                    "amplitude_ratio": 0.050,
+                    "depth_ratio": 0.13,
+                    "phase": -phase * 0.78 + 1.8,
+                    "cycles": 1.55,
+                    "colors": (
+                        QColor(122, 62, 120, 2),
+                        QColor(190, 131, 46, 9),
+                        QColor(255, 207, 48, 17),
+                        QColor(191, 102, 80, 11),
+                        QColor(121, 51, 104, 3),
+                    ),
+                },
+                {
+                    "base_ratio": 0.47,
+                    "amplitude_ratio": 0.035,
+                    "depth_ratio": 0.095,
+                    "phase": phase * 0.52 + 3.1,
+                    "cycles": 0.82,
+                    "colors": (
+                        QColor(116, 50, 102, 1),
+                        QColor(192, 119, 43, 6),
+                        QColor(255, 222, 90, 12),
+                        QColor(201, 140, 62, 7),
+                        QColor(119, 57, 112, 2),
+                    ),
+                },
             )
-            center_y = height * (
-                0.58 + 0.07 * math.cos(self._ambient_phase * 0.72)
-            )
-            radius = max(180.0, min(width, height) * 0.52)
-            glow = QRadialGradient(center_x, center_y, radius)
-            glow.setColorAt(0.0, QColor(255, 220, 70, 19))
-            glow.setColorAt(0.42, QColor(255, 205, 45, 9))
-            glow.setColorAt(1.0, QColor(255, 195, 0, 0))
-            painter.fillRect(self.rect(), glow)
+
+            for band in bands:
+                band_path, gradient = self._wave_band(
+                    float(width),
+                    float(height),
+                    base_ratio=band["base_ratio"],
+                    amplitude_ratio=band["amplitude_ratio"],
+                    depth_ratio=band["depth_ratio"],
+                    phase=band["phase"],
+                    cycles=band["cycles"],
+                    colors=band["colors"],
+                )
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(gradient)
+                painter.drawPath(band_path)
 
         painter.end()
 
