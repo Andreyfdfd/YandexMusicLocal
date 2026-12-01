@@ -10,6 +10,7 @@ on:
       - feature/playback-resume-state
       - feature/autoplay-favorite-and-branding
       - feature/visual-foundation-audit
+      - feature/final-polish-stability
       - feature/interface-interactions
   pull_request:
     branches:
