@@ -686,6 +686,36 @@ class IncrementalScannerTests(unittest.TestCase):
             0,
         )
 
+    def test_clickable_track_metadata_routes_artist_and_album(self):
+        from PyQt6.QtWidgets import QApplication
+
+        app = QApplication.instance() or QApplication([])
+        track = {
+            "track_name": "Test Track",
+            "track_artist": "Test Artist",
+            "artist": "Album Artist",
+            "album": "Test Album",
+            "album_id": 42,
+            "duration_ms": 1000,
+            "file_path": str(self.music / "track.mp3"),
+        }
+        row = main.TrackRow(0, track, self.music)
+        artists = []
+        albums = []
+        row.artist_clicked.connect(artists.append)
+        row.album_clicked.connect(lambda album_id, title: albums.append((album_id, title)))
+
+        row.artist.clicked.emit()
+        row.album.clicked.emit()
+
+        self.assertEqual(artists, ["Test Artist"])
+        self.assertEqual(albums, [(42, "Test Album")])
+        self.assertFalse(row.artist.testAttribute(main.Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+        self.assertFalse(row.album.testAttribute(main.Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+        row.deleteLater()
+        app.processEvents()
+
+
     def test_ambient_background_stays_enabled_on_every_page(self):
         background = mock.Mock()
         fake_window = type("FakeWindow", (), {})()
