@@ -8,6 +8,7 @@ on:
       - feature/player-bar-polish
       - feature/sidebar-navigation-polish
       - fix/embedded-cover-reliability
+      - fix/various-artist-covers-and-installer-default
   workflow_dispatch:
 
 permissions:
