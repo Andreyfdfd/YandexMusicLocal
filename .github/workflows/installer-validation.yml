@@ -9,6 +9,7 @@ on:
     branches:
       - fix/various-artist-covers-and-installer-default
       - fix/album-artist-compilation-metadata
+      - feature/now-playing-and-favorites
   workflow_dispatch:
 
 permissions:
