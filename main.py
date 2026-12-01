@@ -2580,6 +2580,7 @@ class ClickableElidedLabel(ElidedLabel):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
         self.setMouseTracking(True)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._text_hit_width = 0
         self._hover_text = False
         self._apply_color()
@@ -2594,14 +2595,37 @@ class ClickableElidedLabel(ElidedLabel):
         return self._text_hit_width
 
     def _apply_color(self) -> None:
+        focused = self.hasFocus()
+        border = "#8a762b" if focused else "transparent"
+        background = "rgba(255,255,255,8)" if focused else "transparent"
         self.setStyleSheet(
-            f"color: {self._color}; border: 1px solid transparent; border-radius: 5px; padding: 2px 4px;"
+            f"color: {self._color}; border: 1px solid {border}; border-radius: 5px; padding: 2px 4px; background: {background};"
         )
 
     def _apply_hover(self) -> None:
+        border = "#8a762b" if self.hasFocus() else "#494950"
         self.setStyleSheet(
-            f"color: {self._color}; border: 1px solid #494950; border-radius: 5px; padding: 2px 4px; background: rgba(255,255,255,8);"
+            f"color: {self._color}; border: 1px solid {border}; border-radius: 5px; padding: 2px 4px; background: rgba(255,255,255,8);"
         )
+
+    def focusInEvent(self, event) -> None:
+        self._apply_hover() if self._hover_text else self._apply_color()
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event) -> None:
+        self._apply_hover() if self._hover_text else self._apply_color()
+        super().focusOutEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (
+            Qt.Key.Key_Return,
+            Qt.Key.Key_Enter,
+            Qt.Key.Key_Space,
+        ):
+            self.clicked.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def enterEvent(self, event) -> None:
         self._update_text_hit_width()
@@ -2950,6 +2974,7 @@ class TrackRow(QWidget):
         self.setObjectName("TrackRow")
         self.setProperty("playing", False)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedHeight(TRACK_ROW_HEIGHT)
 
@@ -3083,6 +3108,17 @@ class TrackRow(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit(self.index)
         super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (
+            Qt.Key.Key_Return,
+            Qt.Key.Key_Enter,
+            Qt.Key.Key_Space,
+        ):
+            self.clicked.emit(self.index)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 
 class TrackList(QWidget):
@@ -4178,7 +4214,7 @@ class SeekSlider(QSlider):
     def __init__(self, parent=None):
         super().__init__(Qt.Orientation.Horizontal, parent)
         self.setTracking(True)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         # Prevent platform/Fusion frame and background painting. The entire
         # visible control is drawn by paintEvent below, independently of QSS.
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
@@ -4286,6 +4322,15 @@ class SeekSlider(QSlider):
                 inner_radius * 2.0,
             )
         )
+
+        if self.hasFocus():
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor("#8a762b"), 1.2))
+            painter.drawRoundedRect(
+                QRectF(self.rect()).adjusted(1.0, 2.0, -1.0, -2.0),
+                8.0,
+                8.0,
+            )
         painter.end()
 
     def sliderChange(self, change) -> None:
@@ -4721,6 +4766,7 @@ class PlayerBar(QFrame):
         right.addWidget(self.volume_label)
         self.volume_slider = QSlider(Qt.Orientation.Horizontal)
         self.volume_slider.setObjectName("VolumeSlider")
+        self.volume_slider.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.volume_slider.setRange(0, 100)
         self.volume_slider.setValue(70)
         self.volume_slider.setFixedWidth(112)
@@ -6847,6 +6893,13 @@ class MainWindow(QMainWindow):
                 background: #2a271a;
                 border-color: #665b27;
             }}
+            #TrackRow:focus {{
+                border-color: #8a762b;
+                background: #25231e;
+            }}
+            #TrackRow[playing="true"]:focus {{
+                border-color: #aa9036;
+            }}
             #RowNum {{ color: #85858c; font-size: 11px; }}
             #RowYear {{ color: #85858c; font-size: 10px; }}
             #RowListened {{ color: #a0a0a7; font-size: 11px; }}
@@ -6917,6 +6970,9 @@ class MainWindow(QMainWindow):
             QToolButton#TrackFavoriteButton:pressed {{
                 background: #40371e;
                 color: {ACCENT_HOVER};
+            }}
+            #VolumeSlider:focus::handle:horizontal {{
+                border: 2px solid #8a762b;
             }}
             QToolButton#PlayerTransportButton:focus,
             QToolButton#PlayerPlayButton:focus,
