@@ -562,8 +562,8 @@ internal sealed class SetupForm : Form
             BackColor = BackColor
         };
         _desktopShortcut = NewCheckBox("Создать ярлык на рабочем столе", true);
-        _startMenuShortcut = NewCheckBox("Добавить Local Music в меню «Пуск»", true);
-        _launchAfterInstall = NewCheckBox("Запустить Local Music после установки", false);
+        _startMenuShortcut = NewCheckBox("Добавить Local Music в меню «Пуск»", false);
+        _launchAfterInstall = NewCheckBox("Запустить Local Music после установки", true);
         options.Controls.AddRange([_desktopShortcut, _startMenuShortcut, _launchAfterInstall]);
         root.Controls.Add(options, 0, 3);
 
