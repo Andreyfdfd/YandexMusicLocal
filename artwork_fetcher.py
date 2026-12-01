@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-USER_AGENT = "LocalMusic/1.1 (Windows desktop music library; artwork lookup)"
+USER_AGENT = "LocalMusic/1.1 (https://github.com/Andreyfdfd/YandexMusicLocal)"
 _MB_LOCK = threading.Lock()
 _LAST_MB_REQUEST = 0.0
 _MIN_MB_INTERVAL = 1.1
