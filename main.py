@@ -606,7 +606,7 @@ def start_listening_session(track: dict) -> Optional[int]:
             (
                 file_path,
                 safe_text(track.get("track_name"), "Неизвестный трек"),
-                safe_text(track.get("artist"), "Неизвестный исполнитель"),
+                safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"),
                 safe_text(track.get("album"), "Без названия"),
                 file_path,
                 started_at,
@@ -3061,7 +3061,7 @@ class NowPlayingHero(QFrame):
             self.cover.reset()
             return
         self.title.setText(safe_text(track.get("track_name"), "Неизвестный трек"))
-        self.artist.setText(safe_text(track.get("artist"), "Неизвестный исполнитель"))
+        self.artist.setText(safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"))
         self.album.setText(f"Альбом: {safe_text(track.get('album'), '—')}")
         self.meta.setText(
             f"Жанр: {safe_text(track.get('genre'), 'Разное')}  •  "
