@@ -2471,6 +2471,8 @@ class ClickableElidedLabel(ElidedLabel):
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
+            event.accept()
+            return
         super().mousePressEvent(event)
 
 
