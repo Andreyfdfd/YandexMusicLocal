@@ -48,6 +48,12 @@ class EmbeddedArtworkTests(unittest.TestCase):
         with mock.patch.object(main, "MP4", return_value=audio):
             self.assertEqual(main.extract_embedded_cover("song.m4a"), cover)
 
+    def test_corrupt_apic_frame_is_skipped(self):
+        valid = image_bytes((40, 120, 200))
+        audio = FakeAudio(tags=FakeTags({"APIC": [FakeAPIC(b"not an image", 3), FakeAPIC(valid, 3)]}))
+        with mock.patch.object(main, "MP3", return_value=audio):
+            self.assertEqual(main.extract_embedded_cover("song.mp3"), valid)
+
     def test_mutagen_pictures_property_is_read(self):
         cover = image_bytes((30, 30, 200))
         picture = FakeAPIC(cover, 3)
