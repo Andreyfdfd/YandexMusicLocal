@@ -9,6 +9,7 @@ on:
       - fix/embedded-cover-reliability
       - fix/various-artist-covers-and-installer-default
       - fix/album-artist-compilation-metadata
+      - feature/now-playing-and-favorites
   pull_request:
     branches:
       - main
