@@ -8,7 +8,6 @@ from pathlib import Path
 from PyQt6.QtWidgets import QApplication, QWidget
 from PyQt6.QtCore import Qt, QEvent
 from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtTest import QSignalSpy
 
 import main
 
@@ -46,7 +45,8 @@ class InteractionDesignTests(unittest.TestCase):
 
     def test_clickable_text_activates_with_enter(self):
         label = main.ClickableElidedLabel("Исполнитель")
-        spy = QSignalSpy(label.clicked)
+        calls = []
+        label.clicked.connect(lambda: calls.append(True))
         event = QKeyEvent(
             QEvent.Type.KeyPress,
             Qt.Key.Key_Return,
@@ -55,7 +55,7 @@ class InteractionDesignTests(unittest.TestCase):
 
         label.keyPressEvent(event)
 
-        self.assertEqual(spy.count(), 1)
+        self.assertEqual(len(calls), 1)
         self.assertTrue(event.isAccepted())
 
     def test_track_row_activates_with_space(self):
@@ -71,7 +71,8 @@ class InteractionDesignTests(unittest.TestCase):
             },
             Path.cwd(),
         )
-        spy = QSignalSpy(row.clicked)
+        calls = []
+        row.clicked.connect(lambda index: calls.append(index))
         event = QKeyEvent(
             QEvent.Type.KeyPress,
             Qt.Key.Key_Space,
@@ -80,8 +81,7 @@ class InteractionDesignTests(unittest.TestCase):
 
         row.keyPressEvent(event)
 
-        self.assertEqual(spy.count(), 1)
-        self.assertEqual(spy.at(0)[0], 0)
+        self.assertEqual(calls, [0])
         self.assertTrue(event.isAccepted())
 
     def test_page_stack_starts_a_short_fade_and_cleans_up(self):
