@@ -4236,18 +4236,22 @@ class WaveBackground(QWidget):
         base.setColorAt(1.0, QColor("#19191d"))
         painter.fillRect(self.rect(), base)
 
-        # The existing gold wave remains part of Local Music's visual identity.
+        # Draw exactly one wave silhouette. While animation is enabled, the
+        # moving contour replaces the static wave rather than layering on it.
+        phase = self._ambient_phase if self._ambient_timer.isActive() else 0.0
+        shift_x = math.sin(phase) * width * 0.025 if self._ambient_timer.isActive() else 0.0
+        shift_y = math.sin(phase * 0.72) * height * 0.012 if self._ambient_timer.isActive() else 0.0
         wave = QPainterPath()
-        wave.moveTo(0, height * 0.72)
+        wave.moveTo(-shift_x, height * 0.72 + shift_y)
         wave.cubicTo(
-            width * 0.18, height * 0.55,
-            width * 0.36, height * 0.76,
-            width * 0.54, height * 0.59,
+            width * 0.18 - shift_x, height * 0.55 + shift_y,
+            width * 0.36 - shift_x, height * 0.76 + shift_y,
+            width * 0.54 - shift_x, height * 0.59 + shift_y,
         )
         wave.cubicTo(
-            width * 0.73, height * 0.39,
-            width * 0.83, height * 0.54,
-            width, height * 0.43,
+            width * 0.73 - shift_x, height * 0.39 + shift_y,
+            width * 0.83 - shift_x, height * 0.54 + shift_y,
+            width - shift_x, height * 0.43 + shift_y,
         )
         wave.lineTo(width, height)
         wave.lineTo(0, height)
@@ -4255,48 +4259,24 @@ class WaveBackground(QWidget):
 
         painter.save()
         painter.setClipPath(wave)
-        gold = QLinearGradient(0, height * 0.40, 0, height)
-        gold.setColorAt(0.0, QColor(255, 220, 0, 0))
-        gold.setColorAt(0.30, QColor(214, 181, 0, 24))
-        gold.setColorAt(0.68, QColor(181, 151, 0, 42))
-        gold.setColorAt(1.0, QColor(154, 127, 0, 48))
+        if self._ambient_timer.isActive():
+            # A broad, soft travelling light within the single wave.
+            offset = (phase / (2.0 * math.pi)) * width
+            gold = QLinearGradient(-width + offset, height * 0.35,
+                                  width + offset, height)
+            gold.setColorAt(0.0, QColor(151, 118, 0, 10))
+            gold.setColorAt(0.28, QColor(195, 153, 0, 24))
+            gold.setColorAt(0.50, QColor(255, 222, 0, 50))
+            gold.setColorAt(0.72, QColor(196, 146, 0, 27))
+            gold.setColorAt(1.0, QColor(137, 108, 0, 12))
+        else:
+            gold = QLinearGradient(0, height * 0.40, 0, height)
+            gold.setColorAt(0.0, QColor(255, 220, 0, 0))
+            gold.setColorAt(0.30, QColor(214, 181, 0, 24))
+            gold.setColorAt(0.68, QColor(181, 151, 0, 42))
+            gold.setColorAt(1.0, QColor(154, 127, 0, 48))
         painter.fillRect(self.rect(), gold)
         painter.restore()
-
-        if self._ambient_timer.isActive():
-            phase = self._ambient_phase
-            # One broad wave with a subtle moving light band. The silhouette
-            # stays consistent with the original Local Music gold wave.
-            moving_wave = QPainterPath()
-            shift = math.sin(phase) * width * 0.035
-            moving_wave.moveTo(-shift, height * 0.72)
-            moving_wave.cubicTo(
-                width * 0.18 - shift, height * 0.55,
-                width * 0.36 - shift, height * 0.76,
-                width * 0.54 - shift, height * 0.59,
-            )
-            moving_wave.cubicTo(
-                width * 0.73 - shift, height * 0.39,
-                width * 0.83 - shift, height * 0.54,
-                width - shift, height * 0.43,
-            )
-            moving_wave.lineTo(width, height)
-            moving_wave.lineTo(0, height)
-            moving_wave.closeSubpath()
-
-            painter.save()
-            painter.setClipPath(moving_wave)
-            shimmer_offset = (phase / (2.0 * math.pi)) * width
-            shimmer = QLinearGradient(-width + shimmer_offset, height * 0.42,
-                                     width + shimmer_offset, height)
-            shimmer.setColorAt(0.0, QColor(151, 118, 0, 12))
-            shimmer.setColorAt(0.35, QColor(195, 153, 0, 28))
-            shimmer.setColorAt(0.50, QColor(255, 222, 0, 55))
-            shimmer.setColorAt(0.66, QColor(196, 146, 0, 30))
-            shimmer.setColorAt(1.0, QColor(137, 108, 0, 12))
-            painter.fillRect(self.rect(), shimmer)
-            painter.restore()
-
         painter.end()
 
 
@@ -4937,6 +4917,19 @@ class MainWindow(QMainWindow):
             return
         self._start_current_after_vlc_ready()
 
+    def _log_playback_timing(self, stage: str, elapsed_ms: float) -> None:
+        try:
+            log_dir = APP_DIR / "logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_path = log_dir / "playback.log"
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write(
+                    f"{datetime.now().isoformat(timespec='milliseconds')} "
+                    f"{stage}: {elapsed_ms:.1f} ms\\n"
+                )
+        except Exception:
+            pass
+
     def _start_current_after_vlc_ready(self) -> None:
         if not (0 <= self.queue_index < len(self.queue)):
             return
@@ -4946,15 +4939,30 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Файл не найден: {path}", 5000)
             self.play_next()
             return
+        stage = time.perf_counter()
         self._finish_listening_session(completed=False)
+        self._log_playback_timing("finish_session", (time.perf_counter() - stage) * 1000)
+        stage = time.perf_counter()
         if not self._ensure_player():
+            self._log_playback_timing("ensure_player", (time.perf_counter() - stage) * 1000)
             return
+        self._log_playback_timing("ensure_player", (time.perf_counter() - stage) * 1000)
         try:
+            stage = time.perf_counter()
             self.player.stop()
+            self._log_playback_timing("player_stop", (time.perf_counter() - stage) * 1000)
+            stage = time.perf_counter()
             media = self.vlc_instance.media_new(path)
+            self._log_playback_timing("media_new", (time.perf_counter() - stage) * 1000)
+            stage = time.perf_counter()
             self.player.set_media(media)
+            self._log_playback_timing("set_media", (time.perf_counter() - stage) * 1000)
+            stage = time.perf_counter()
             self.player.audio_set_volume(self.player_bar.volume_slider.value())
+            self._log_playback_timing("set_volume", (time.perf_counter() - stage) * 1000)
+            stage = time.perf_counter()
             result = self.player.play()
+            self._log_playback_timing("play_call", (time.perf_counter() - stage) * 1000)
             if result == -1:
                 raise RuntimeError("VLC failed to start playback")
             self._player_media_path = path
@@ -4962,6 +4970,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Ошибка воспроизведения", str(exc))
             return
 
+        stage = time.perf_counter()
         track["file_path"] = path
         self.current_path = path
         self.current_track = track
@@ -4978,6 +4987,7 @@ class MainWindow(QMainWindow):
         self.settings["shuffle"] = self.shuffle_enabled
         self.settings["repeat_mode"] = self.repeat_mode
         self._settings_timer.start()
+        self._log_playback_timing("post_playback_ui_and_session", (time.perf_counter() - stage) * 1000
 
     def toggle_play_pause(self) -> None:
         if self.queue_index < 0:
