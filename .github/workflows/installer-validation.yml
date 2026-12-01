@@ -9,6 +9,7 @@ on:
       - feature/clickable-artist-album-navigation
       - feature/playback-resume-state
       - feature/autoplay-favorite-and-branding
+      - feature/visual-foundation-audit
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
@@ -18,6 +19,7 @@ on:
       - feature/clickable-artist-album-navigation
       - fix/player-bar-initialization-order
       - feature/autoplay-favorite-and-branding
+      - feature/visual-foundation-audit
   workflow_dispatch:
 
 permissions:
@@ -47,10 +49,17 @@ jobs:
           if ($source -notmatch '_launchAfterInstall\s*=\s*NewCheckBox\([^,]+,\s*true\)') {
               throw 'Launch after installation is not enabled by default.'
           }
-          if ($source -notmatch 'link\.IconLocation' -or $source -notmatch 'local_music\.ico') {
+          if ($source -notmatch 'link\.IconLocation' -or $source -notmatch 'local_music_moon\.ico') {
               throw 'Desktop/start-menu shortcut icon does not explicitly use the packaged Local Music icon.'
           }
-          Write-Host 'Installer defaults and explicit packaged shortcut icon verified.'
+          $spec = Get-Content -LiteralPath 'Local Music.spec' -Raw
+          if ($spec -notmatch 'local_music_moon\.ico') {
+              throw 'The separate shortcut icon is not bundled into the application package.'
+          }
+          if ($source -notmatch 'File\.Copy\(packagedShortcutIcon,\s*installedShortcutIcon,\s*overwrite:\s*true\)') {
+              throw 'Installer does not copy the packaged moon ICO to the installation root for shortcut resolution.'
+          }
+          Write-Host 'Installer defaults, cache-busting shortcut icon, and installation-root copy verified.'
 
       - name: Set up Python
         uses: actions/setup-python@v5

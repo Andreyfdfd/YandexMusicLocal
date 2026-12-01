@@ -9,9 +9,11 @@ on:
       - fix/embedded-cover-reliability
       - fix/various-artist-covers-and-installer-default
       - fix/album-artist-compilation-metadata
+      - feature/visual-foundation-audit
       - feature/now-playing-and-favorites
       - feature/clickable-artist-album-navigation
       - feature/playback-resume-state
+      - feature/interface-interactions
       - feature/autoplay-favorite-and-branding
   pull_request:
     branches:
@@ -24,6 +26,7 @@ on:
       - feature/clickable-artist-album-navigation
       - fix/player-bar-initialization-order
       - feature/autoplay-favorite-and-branding
+      - feature/visual-foundation-audit
 
 jobs:
   validate:

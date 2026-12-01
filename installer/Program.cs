@@ -463,7 +463,7 @@ internal static class Program
             link.TargetPath = targetPath;
             link.Arguments = "";
             link.WorkingDirectory = Path.GetDirectoryName(targetPath);
-            link.IconLocation = Path.Combine(Path.GetDirectoryName(targetPath)!, "local_music.ico") + ",0";
+            link.IconLocation = Path.Combine(Path.GetDirectoryName(targetPath)!, "local_music_moon.ico") + ",0";
             link.Description = description;
             link.Save();
         }
@@ -772,6 +772,13 @@ internal sealed class SetupForm : Form
                     Directory.Move(backupDirectory, installDirectory);
                 throw;
             }
+
+            ReportStatus("Подготавливаю иконку ярлыков…");
+            string packagedShortcutIcon = Path.Combine(installDirectory, "_internal", "local_music_moon.ico");
+            string installedShortcutIcon = Path.Combine(installDirectory, "local_music_moon.ico");
+            if (!File.Exists(packagedShortcutIcon))
+                throw new IOException("В пакете отсутствует оригинальная иконка Local Music для ярлыков.");
+            File.Copy(packagedShortcutIcon, installedShortcutIcon, overwrite: true);
 
             ReportStatus("Создаю ярлыки и запись удаления…");
             string installedExe = Path.Combine(installDirectory, "YandexMusicLocal.exe");
