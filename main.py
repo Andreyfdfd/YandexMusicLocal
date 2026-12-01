@@ -493,6 +493,7 @@ def ensure_database_schema() -> None:
             "file_size": "INTEGER DEFAULT 0",
             "mtime": "REAL DEFAULT 0",
             "favorite": "INTEGER DEFAULT 0",
+            "track_artist": "TEXT DEFAULT NULL",
         }
         additions_albums = {"cover_path": "TEXT DEFAULT NULL"}
 
@@ -1755,6 +1756,11 @@ class ScanTask(QRunnable):
                     previous is not None
                     and previous["file_size"] == int(stat.st_size)
                     and abs(previous["mtime"] - float(stat.st_mtime)) < 0.001
+                    # NULL marks an old index that needs regrouping by Album Artist.
+                    and conn.execute(
+                        "SELECT track_artist FROM tracks WHERE file_path=?",
+                        (previous["file_path"],),
+                    ).fetchone()[0] is not None
                 )
 
                 if unchanged:
@@ -1846,8 +1852,8 @@ class ScanTask(QRunnable):
                     """
                     INSERT INTO tracks
                     (album_id, track_name, genre, file_path, relative_path,
-                     duration_ms, file_size, mtime, favorite)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+                     duration_ms, file_size, mtime, favorite, track_artist)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                     ON CONFLICT(file_path) DO UPDATE SET
                         album_id=excluded.album_id,
                         track_name=excluded.track_name,
@@ -1855,7 +1861,8 @@ class ScanTask(QRunnable):
                         relative_path=excluded.relative_path,
                         duration_ms=excluded.duration_ms,
                         file_size=excluded.file_size,
-                        mtime=excluded.mtime
+                        mtime=excluded.mtime,
+                        track_artist=excluded.track_artist
                     """,
                     (
                         album_id,
@@ -1866,6 +1873,7 @@ class ScanTask(QRunnable):
                         meta["duration_ms"],
                         int(stat.st_size),
                         float(stat.st_mtime),
+                        meta.get("track_artist") or meta.get("artist") or "Неизвестный исполнитель",
                     ),
                 )
 
