@@ -33,6 +33,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import os
 import queue
 import random
@@ -360,6 +361,8 @@ from PyQt6.QtGui import (
     QColor,
     QLinearGradient,
     QBrush,
+    QPen,
+    QRadialGradient,
 )
 from PyQt6.QtWidgets import (
     QApplication,
@@ -3723,6 +3726,199 @@ class TransportButton(QToolButton):
         painter.end()
 
 
+
+class PlayerModeButton(QToolButton):
+    """Small vector-drawn shuffle/repeat control, independent of symbol fonts."""
+
+    def __init__(self, mode: str, parent=None):
+        super().__init__(parent)
+        if mode not in {"shuffle", "repeat"}:
+            raise ValueError("mode must be 'shuffle' or 'repeat'")
+        self.mode = mode
+        self.repeat_mode = 0
+        self.setFixedSize(40, 40)
+        self.setObjectName("ShuffleButton" if mode == "shuffle" else "RepeatButton")
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCheckable(mode == "shuffle")
+        self.setToolTip(
+            "Случайный порядок" if mode == "shuffle" else "Повтор: выключен"
+        )
+
+    def set_repeat_mode(self, mode: int) -> None:
+        self.repeat_mode = max(0, min(2, int(mode)))
+        self.setToolTip(
+            {
+                0: "Повтор: выключен",
+                1: "Повтор: очередь",
+                2: "Повтор: один трек",
+            }.get(self.repeat_mode, "Повтор")
+        )
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        active = self.isChecked() if self.mode == "shuffle" else self.repeat_mode > 0
+        color = QColor(
+            ACCENT_HOVER if self.underMouse() else ACCENT
+            if active else "#c1c1c9"
+        )
+        pen = QPen(
+            color,
+            2.0,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        cx = self.width() / 2.0
+        cy = self.height() / 2.0
+
+        if self.mode == "shuffle":
+            upper = QPainterPath()
+            upper.moveTo(cx - 10, cy - 7)
+            upper.cubicTo(cx - 3, cy - 7, cx + 2, cy + 7, cx + 9, cy + 7)
+            lower = QPainterPath()
+            lower.moveTo(cx - 10, cy + 7)
+            lower.cubicTo(cx - 3, cy + 7, cx + 2, cy - 7, cx + 9, cy - 7)
+            painter.drawPath(upper)
+            painter.drawPath(lower)
+
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            arrow_down = QPainterPath()
+            arrow_down.moveTo(cx + 4, cy + 3)
+            arrow_down.lineTo(cx + 10, cy + 7)
+            arrow_down.lineTo(cx + 4, cy + 11)
+            arrow_down.closeSubpath()
+            arrow_up = QPainterPath()
+            arrow_up.moveTo(cx + 4, cy - 11)
+            arrow_up.lineTo(cx + 10, cy - 7)
+            arrow_up.lineTo(cx + 4, cy - 3)
+            arrow_up.closeSubpath()
+            painter.drawPath(arrow_down)
+            painter.drawPath(arrow_up)
+        else:
+            top = QPainterPath()
+            top.moveTo(cx - 8, cy - 2)
+            top.lineTo(cx - 8, cy - 7)
+            top.lineTo(cx + 6, cy - 7)
+            top.lineTo(cx + 9, cy - 4)
+            bottom = QPainterPath()
+            bottom.moveTo(cx + 8, cy + 2)
+            bottom.lineTo(cx + 8, cy + 7)
+            bottom.lineTo(cx - 6, cy + 7)
+            bottom.lineTo(cx - 9, cy + 4)
+            painter.drawPath(top)
+            painter.drawPath(bottom)
+
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            top_arrow = QPainterPath()
+            top_arrow.moveTo(cx + 5, cy - 8)
+            top_arrow.lineTo(cx + 10, cy - 4)
+            top_arrow.lineTo(cx + 5, cy)
+            top_arrow.closeSubpath()
+            bottom_arrow = QPainterPath()
+            bottom_arrow.moveTo(cx - 5, cy)
+            bottom_arrow.lineTo(cx - 10, cy + 4)
+            bottom_arrow.lineTo(cx - 5, cy + 8)
+            bottom_arrow.closeSubpath()
+            painter.drawPath(top_arrow)
+            painter.drawPath(bottom_arrow)
+
+            if self.repeat_mode == 2:
+                font = QFont("Segoe UI", 8)
+                font.setWeight(QFont.Weight.Bold)
+                painter.setFont(font)
+                painter.drawText(
+                    QRectF(cx + 1, cy + 1, 12, 12),
+                    int(Qt.AlignmentFlag.AlignCenter),
+                    "1",
+                )
+
+        painter.end()
+
+
+class PlayerPlayButton(QToolButton):
+    """Circular play/pause button with a crisp, font-independent glyph."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._playing = False
+        self.setFixedSize(54, 54)
+        self.setObjectName("PlayerPlayButton")
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setToolTip("Воспроизведение / пауза")
+
+    def set_playing(self, playing: bool) -> None:
+        self._playing = bool(playing)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#17150c"))
+        cx = self.width() / 2.0
+        cy = self.height() / 2.0
+
+        if self._playing:
+            painter.drawRoundedRect(QRectF(cx - 7, cy - 9, 5, 18), 1.5, 1.5)
+            painter.drawRoundedRect(QRectF(cx + 2, cy - 9, 5, 18), 1.5, 1.5)
+        else:
+            triangle = QPainterPath()
+            triangle.moveTo(cx - 5, cy - 10)
+            triangle.lineTo(cx + 10, cy)
+            triangle.lineTo(cx - 5, cy + 10)
+            triangle.closeSubpath()
+            painter.drawPath(triangle)
+        painter.end()
+
+
+class PlayerFavoriteButton(QToolButton):
+    """Compact heart toggle for the currently playing library track."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(38, 40)
+        self.setObjectName("PlayerFavoriteButton")
+        self.setCheckable(True)
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setToolTip("Добавить в избранное")
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        color = QColor(
+            ACCENT if self.isChecked()
+            else "#e1c94b" if self.underMouse()
+            else "#a5a5ae"
+        )
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+
+        cx = self.width() / 2.0
+        cy = self.height() / 2.0
+        heart = QPainterPath()
+        heart.moveTo(cx, cy + 10)
+        heart.cubicTo(cx - 3, cy + 7, cx - 11, cy + 1, cx - 11, cy - 5)
+        heart.cubicTo(cx - 11, cy - 12, cx - 3, cy - 13, cx, cy - 7)
+        heart.cubicTo(cx + 3, cy - 13, cx + 11, cy - 12, cx + 11, cy - 5)
+        heart.cubicTo(cx + 11, cy + 1, cx + 3, cy + 7, cx, cy + 10)
+        heart.closeSubpath()
+        painter.drawPath(heart)
+        painter.end()
+
+
 class PlayerBar(QFrame):
     play_pause = pyqtSignal()
     previous = pyqtSignal()
@@ -3732,6 +3928,7 @@ class PlayerBar(QFrame):
     volume = pyqtSignal(int)
     seek = pyqtSignal(int)
     queue_clicked = pyqtSignal(int)
+    favorite_changed = pyqtSignal(bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -3741,8 +3938,8 @@ class PlayerBar(QFrame):
         self._queue_block = False
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(18, 9, 18, 9)
-        root.setSpacing(18)
+        root.setContentsMargins(18, 8, 18, 8)
+        root.setSpacing(16)
 
         left = QHBoxLayout()
         left.setSpacing(12)
@@ -3767,7 +3964,7 @@ class PlayerBar(QFrame):
         left_widget = QWidget()
         left_widget.setLayout(left)
         left_widget.setMinimumWidth(270)
-        left_widget.setMaximumWidth(350)
+        left_widget.setMaximumWidth(360)
         root.addWidget(left_widget)
 
         center = QVBoxLayout()
@@ -3777,8 +3974,7 @@ class PlayerBar(QFrame):
         controls.setSpacing(7)
         controls.addStretch()
 
-        self.shuffle_btn = IconButton("⤨", 42, "Случайный порядок", True)
-        self.shuffle_btn.setObjectName("ShuffleButton")
+        self.shuffle_btn = PlayerModeButton("shuffle")
         self.shuffle_btn.toggled.connect(self.shuffle.emit)
         controls.addWidget(self.shuffle_btn)
 
@@ -3786,9 +3982,7 @@ class PlayerBar(QFrame):
         self.previous_btn.clicked.connect(self.previous.emit)
         controls.addWidget(self.previous_btn)
 
-        self.play_btn = IconButton("▶", 58, "Воспроизведение / пауза")
-        self.play_btn.setObjectName("PlayerPlayButton")
-        self.play_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.play_btn = PlayerPlayButton()
         self.play_btn.clicked.connect(self.play_pause.emit)
         controls.addWidget(self.play_btn)
 
@@ -3796,9 +3990,14 @@ class PlayerBar(QFrame):
         self.next_btn.clicked.connect(self.next.emit)
         controls.addWidget(self.next_btn)
 
-        self.repeat_btn = IconButton("↻", 42, "Повтор: выключен")
+        self.repeat_btn = PlayerModeButton("repeat")
         self.repeat_btn.clicked.connect(self.repeat.emit)
         controls.addWidget(self.repeat_btn)
+
+        self.favorite_btn = PlayerFavoriteButton()
+        self.favorite_btn.toggled.connect(self.favorite_changed.emit)
+        self.favorite_btn.setEnabled(False)
+        controls.addWidget(self.favorite_btn)
         controls.addStretch()
         center.addLayout(controls)
 
@@ -3833,13 +4032,14 @@ class PlayerBar(QFrame):
         self.volume_slider.setObjectName("VolumeSlider")
         self.volume_slider.setRange(0, 100)
         self.volume_slider.setValue(70)
-        self.volume_slider.setFixedWidth(122)
+        self.volume_slider.setFixedWidth(112)
         self.volume_slider.valueChanged.connect(self._volume_changed)
         right.addWidget(self.volume_slider)
 
         self.queue = QueueComboBox()
         self.queue.setObjectName("QueueCombo")
-        self.queue.setMinimumWidth(188)
+        self.queue.setMinimumWidth(168)
+        self.queue.setFixedHeight(40)
         self.queue.setToolTip("Открыть очередь воспроизведения")
         self.queue.currentIndexChanged.connect(self._queue_changed)
         right.addWidget(self.queue)
@@ -3862,10 +4062,18 @@ class PlayerBar(QFrame):
             self.artist.setText("—")
             self.album.setText("—")
             self.cover.reset()
+            self.favorite_btn.blockSignals(True)
+            self.favorite_btn.setChecked(False)
+            self.favorite_btn.setEnabled(False)
+            self.favorite_btn.blockSignals(False)
             return
         self.title.setText(safe_text(track.get("track_name"), "Неизвестный трек"))
         self.artist.setText(safe_text(track.get("artist"), "Неизвестный исполнитель"))
         self.album.setText(safe_text(track.get("album"), "—"))
+        self.favorite_btn.blockSignals(True)
+        self.favorite_btn.setChecked(bool(track.get("favorite")))
+        self.favorite_btn.setEnabled(bool(track.get("id")))
+        self.favorite_btn.blockSignals(False)
         cover = track.get("cover_path") or ""
         fallback = cover if Path(cover).is_file() else ""
         audio_path = str(track.get("file_path") or "")
@@ -3875,19 +4083,16 @@ class PlayerBar(QFrame):
             self.cover.load(fallback)
 
     def set_playing(self, playing: bool) -> None:
-        self.play_btn.setText("⏸" if playing else "▶")
+        self.play_btn.set_playing(playing)
 
     def set_shuffle(self, enabled: bool) -> None:
         self.shuffle_btn.blockSignals(True)
         self.shuffle_btn.setChecked(enabled)
         self.shuffle_btn.blockSignals(False)
-        self.shuffle_btn.setText("⤨")
+        self.shuffle_btn.update()
 
     def set_repeat(self, mode: int) -> None:
-        texts = {0: "↻", 1: "↻", 2: "↻¹"}
-        tips = {0: "Повтор: выключен", 1: "Повтор: очередь", 2: "Повтор: один трек"}
-        self.repeat_btn.setText(texts.get(mode, "↻"))
-        self.repeat_btn.setToolTip(tips.get(mode, "Повтор"))
+        self.repeat_btn.set_repeat_mode(mode)
         self.repeat_btn.setProperty("repeatActive", mode != 0)
         self.repeat_btn.setProperty("repeatOne", mode == 2)
         self.repeat_btn.style().unpolish(self.repeat_btn)
@@ -3923,12 +4128,27 @@ class PlayerBar(QFrame):
 
 
 class WaveBackground(QWidget):
-    """Paint a restrained golden wave behind the transparent page surfaces."""
+    """Paint the golden wave and a very soft, slow ambient glow."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.setAutoFillBackground(False)
+        self._ambient_phase = 0.0
+        self._ambient_timer = QTimer(self)
+        self._ambient_timer.setInterval(70)
+        self._ambient_timer.timeout.connect(self._advance_ambient)
+
+    def set_ambient_enabled(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if enabled and not self._ambient_timer.isActive():
+            self._ambient_timer.start()
+        elif not enabled and self._ambient_timer.isActive():
+            self._ambient_timer.stop()
+
+    def _advance_ambient(self) -> None:
+        self._ambient_phase = (self._ambient_phase + 0.018) % (2.0 * math.pi)
+        self.update()
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -3967,6 +4187,21 @@ class WaveBackground(QWidget):
         gold.setColorAt(1.0, QColor(154, 127, 0, 48))
         painter.fillRect(self.rect(), gold)
         painter.restore()
+
+        if self._ambient_timer.isActive():
+            center_x = width * (
+                0.64 + 0.08 * math.sin(self._ambient_phase)
+            )
+            center_y = height * (
+                0.58 + 0.07 * math.cos(self._ambient_phase * 0.72)
+            )
+            radius = max(180.0, min(width, height) * 0.52)
+            glow = QRadialGradient(center_x, center_y, radius)
+            glow.setColorAt(0.0, QColor(255, 220, 70, 19))
+            glow.setColorAt(0.42, QColor(255, 205, 45, 9))
+            glow.setColorAt(1.0, QColor(255, 195, 0, 0))
+            painter.fillRect(self.rect(), glow)
+
         painter.end()
 
 
@@ -4037,6 +4272,13 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._post_start)
 
     # ------------------------------------------------------------------ UI
+    def _update_ambient_background(self, _index: int = 0) -> None:
+        background = getattr(self, "content_background", None)
+        stack = getattr(self, "stack", None)
+        library = getattr(self, "library", None)
+        if background is not None and stack is not None:
+            background.set_ambient_enabled(stack.currentWidget() is library)
+
     def _build_ui(self) -> None:
         central = QWidget()
         self.setCentralWidget(central)
@@ -4053,6 +4295,7 @@ class MainWindow(QMainWindow):
         root.addWidget(self.sidebar)
 
         content = WaveBackground()
+        self.content_background = content
         content.setObjectName("Content")
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(0, 0, 0, 0)
@@ -4089,6 +4332,8 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.album_page)
         self.stack.addWidget(self.history_page)
         content_layout.addWidget(self.stack, 1)
+        self.stack.currentChanged.connect(self._update_ambient_background)
+        self._update_ambient_background(self.stack.currentIndex())
 
         self.player_bar = PlayerBar()
         self.player_bar.play_pause.connect(self.toggle_play_pause)
@@ -4099,6 +4344,7 @@ class MainWindow(QMainWindow):
         self.player_bar.volume.connect(self.change_volume)
         self.player_bar.seek.connect(self.seek_to)
         self.player_bar.queue_clicked.connect(self.on_queue_clicked)
+        self.player_bar.favorite_changed.connect(self._current_favorite_changed)
         player_bar_container = QWidget()
         player_bar_container.setObjectName("PlayerBarContainer")
         player_bar_layout = QHBoxLayout(player_bar_container)
@@ -4870,6 +5116,18 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
+    def _current_favorite_changed(self, value: bool) -> None:
+        if not self.current_track:
+            return
+        track_id = int(self.current_track.get("id") or 0)
+        if not track_id:
+            return
+        self.on_favorite_changed(track_id, value)
+        self.current_track["favorite"] = bool(value)
+        self.player_bar.favorite_btn.setToolTip(
+            "Убрать из избранного" if value else "Добавить в избранное"
+        )
+
     # ---------------------------------------------------------------- utility
     def _open_current_folder(self) -> None:
         if not self.current_path:
@@ -5137,15 +5395,24 @@ class MainWindow(QMainWindow):
                 color: {ACCENT_HOVER};
             }}
             #Combo, #QueueCombo {{
-                background: #181819;
-                color: #e9e9eb;
-                border: 1px solid #28282a;
-                border-radius: 16px;
-                padding: 10px 14px;
+                background: #202025;
+                color: #ededf0;
+                border: 1px solid #34343b;
+                border-radius: 18px;
+                padding: 8px 14px;
                 min-height: 38px;
-                font-size: 14px;
+                font-size: 13px;
             }}
-            #Combo:hover, #QueueCombo:hover {{ border-color: #38383b; }}
+            #Combo:hover, #QueueCombo:hover {{
+                background: #25252b;
+                border-color: #4a4530;
+            }}
+            #Combo::drop-down, #QueueCombo::drop-down {{
+                border: none;
+                width: 28px;
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+            }}
             #Combo QAbstractItemView, #QueueCombo QAbstractItemView {{
                 background: #1b1b1d;
                 color: white;
@@ -5185,14 +5452,18 @@ class MainWindow(QMainWindow):
             QToolButton#PlayerPlayButton {{
                 background: {ACCENT};
                 color: #131313;
-                border: 1px solid #fff078;
-                border-radius: 29px;
+                border: 1px solid rgba(255, 240, 120, 180);
+                border-radius: 27px;
                 padding: 0;
-                font-size: 22px;
-                font-weight: 800;
             }}
-            QToolButton#PlayerPlayButton:hover {{ background: {ACCENT_HOVER}; }}
-            QToolButton#PlayerPlayButton:pressed {{ background: {ACCENT_PRESSED}; }}
+            QToolButton#PlayerPlayButton:hover {{
+                background: {ACCENT_HOVER};
+                border-color: #fff3a0;
+            }}
+            QToolButton#PlayerPlayButton:pressed {{
+                background: {ACCENT_PRESSED};
+                border-color: #d7be00;
+            }}
             #TableHeader {{ color: #77777f; font-size: 10px; text-transform: uppercase; letter-spacing: .8px; }}
             #TrackRow {{
                 background: transparent;
@@ -5214,29 +5485,35 @@ class MainWindow(QMainWindow):
             #RowDuration {{ color: #b0b0b6; font-size: 11px; }}
             #PlayerBar {{
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 #28261c, stop:0.20 #1d1d20, stop:0.72 #19191d, stop:1 #211e14);
-                border: 1px solid #554a26;
-                border-radius: 22px;
+                    stop:0 #2a281f, stop:0.18 #222126, stop:0.74 #1b1b20, stop:1 #232016);
+                border: 1px solid #554b2c;
+                border-radius: 25px;
             }}
-            #ShuffleButton {{
+            #ShuffleButton, #RepeatButton, #PlayerFavoriteButton {{
                 background: transparent;
-                color: #c1bfae;
                 border: 1px solid transparent;
-                border-radius: 21px;
-                font-size: 19px;
-                font-weight: 750;
+                border-radius: 20px;
             }}
-            #ShuffleButton:hover {{
-                background: #2c2819;
+            #ShuffleButton:hover, #RepeatButton:hover, #PlayerFavoriteButton:hover {{
+                background: #302b1d;
                 border-color: #514522;
-                color: {ACCENT_HOVER};
             }}
             #ShuffleButton:checked {{
-                background: {ACCENT};
-                color: #17150b;
-                border: 1px solid #fff078;
+                background: #40371e;
+                border: 1px solid #6b5b28;
             }}
-            #ShuffleButton:checked:hover {{ background: {ACCENT_HOVER}; }}
+            #RepeatButton[repeatActive="true"] {{
+                background: #332e1b;
+                border-color: #5d5128;
+            }}
+            #RepeatButton[repeatOne="true"] {{
+                background: #40371e;
+                border-color: #74602b;
+            }}
+            #PlayerFavoriteButton:checked {{
+                background: #3a301a;
+                border-color: #65562a;
+            }}
             #TinyText {{ color: #b9b9c1; font-size: 11px; font-weight: 650; }}
             #VolumeIcon {{ color: #d0d0d6; font-size: 21px; }}
             /* The seek bar is painted manually by SeekSlider.paintEvent().
@@ -5249,9 +5526,9 @@ class MainWindow(QMainWindow):
                 border: none;
                 background: transparent;
             }}
-            #VolumeSlider::groove:horizontal {{ background: #47474d; height: 7px; border-radius: 5px; }}
-            #VolumeSlider::sub-page:horizontal {{ background: {ACCENT}; height: 7px; border-radius: 5px; }}
-            #VolumeSlider::handle:horizontal {{ background: white; border: 2px solid #24211a; width: 16px; height: 16px; margin: -5px 0; border-radius: 8px; }}
+            #VolumeSlider::groove:horizontal {{ background: #45454c; height: 6px; border-radius: 3px; }}
+            #VolumeSlider::sub-page:horizontal {{ background: {ACCENT}; height: 6px; border-radius: 3px; }}
+            #VolumeSlider::handle:horizontal {{ background: #f5f5f5; border: 2px solid #28251c; width: 14px; height: 14px; margin: -4px 0; border-radius: 7px; }}
             #ScrollArea {{ border: none; background: transparent; }}
             QScrollBar:vertical {{ background: transparent; width: 11px; margin: 4px; }}
             QScrollBar::handle:vertical {{ background: #45454d; border-radius: 6px; min-height: 54px; }}
