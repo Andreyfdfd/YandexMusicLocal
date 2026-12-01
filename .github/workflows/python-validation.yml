@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - develop
+      - feature/sidebar-navigation-polish
   pull_request:
     branches:
       - main
