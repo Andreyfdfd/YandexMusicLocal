@@ -177,50 +177,21 @@ def _desktop_path() -> Path:
 
 
 def _create_runtime_icon() -> Path:
-    """Создаёт локальную .ico, если её нет рядом с приложением."""
+    """Устанавливает и возвращает фирменную .ico с жёлтой луной на чёрном фоне."""
     if ICON_PATH.exists() and ICON_PATH.stat().st_size > 100:
         return ICON_PATH
-    try:
-        from PIL import Image, ImageDraw
-
-        sizes = [16, 24, 32, 48, 64, 128, 256]
-        images = []
-        for size in sizes:
-            image = Image.new("RGBA", (size, size), (10, 10, 12, 255))
-            draw = ImageDraw.Draw(image)
-            pad = max(1, size // 10)
-            draw.rounded_rectangle(
-                (pad, pad, size - pad - 1, size - pad - 1),
-                radius=max(2, size // 5),
-                fill=(255, 221, 0, 255),
-            )
-            stem_w = max(2, size // 9)
-            x = int(size * 0.49)
-            y = int(size * 0.28)
-            draw.rectangle((x, y, x + stem_w, int(size * 0.69)), fill=(18, 18, 20, 255))
-            draw.ellipse(
-                (int(size * 0.28), int(size * 0.59), int(size * 0.49), int(size * 0.78)),
-                fill=(18, 18, 20, 255),
-            )
-            draw.line(
-                (x + stem_w, y, int(size * 0.70), int(size * 0.46)),
-                fill=(18, 18, 20, 255),
-                width=max(2, size // 12),
-            )
-            draw.ellipse(
-                (int(size * 0.57), int(size * 0.40), int(size * 0.78), int(size * 0.59)),
-                fill=(18, 18, 20, 255),
-            )
-            images.append(image)
-        images[0].save(
-            ICON_PATH,
-            format="ICO",
-            sizes=[(s, s) for s in sizes],
-            append_images=images[1:],
-        )
-    except Exception:
-        return Path("")
-    return ICON_PATH
+    candidates = []
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).resolve().parent / "local_music.ico")
+    candidates.append(Path(__file__).resolve().parent / "local_music.ico")
+    for source in candidates:
+        try:
+            if source.is_file() and source.stat().st_size > 100:
+                shutil.copy2(source, ICON_PATH)
+                return ICON_PATH
+        except OSError:
+            continue
+    return Path("")
 
 
 def create_desktop_shortcut_async() -> None:
@@ -2790,6 +2761,7 @@ class SortBar(QWidget):
 
 class TrackRow(QWidget):
     clicked = pyqtSignal(int)
+    favorite_changed = pyqtSignal(int, bool)
     artist_clicked = pyqtSignal(str)
     album_clicked = pyqtSignal(int, str)
 
@@ -2844,9 +2816,21 @@ class TrackRow(QWidget):
 
         self.duration = QLabel(format_ms(track.get("duration_ms")))
         self.duration.setObjectName("RowDuration")
-        self.duration.setFixedWidth(78)
+        self.duration.setFixedWidth(64)
         self.duration.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         root.addWidget(self.duration)
+
+        self.favorite_button = IconButton(
+            "♥" if track.get("favorite") else "♡",
+            28,
+            "Убрать из избранного" if track.get("favorite") else "Добавить в избранное",
+            checkable=True,
+        )
+        self.favorite_button.setObjectName("TrackFavoriteButton")
+        self.favorite_button.setChecked(bool(track.get("favorite")))
+        self.favorite_button.setFont(QFont("Segoe UI Symbol", 16))
+        self.favorite_button.clicked.connect(self._toggle_favorite)
+        root.addWidget(self.favorite_button)
 
         # Compact metadata: title, artist, album and duration only.
         for child in (
@@ -2856,6 +2840,21 @@ class TrackRow(QWidget):
             self.duration,
         ):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def _toggle_favorite(self) -> None:
+        value = self.favorite_button.isChecked()
+        self.favorite_button.setText("♥" if value else "♡")
+        self.favorite_button.setToolTip("Убрать из избранного" if value else "Добавить в избранное")
+        self.favorite_changed.emit(int(self.track.get("id") or 0), value)
+
+    def set_favorite(self, value: bool) -> None:
+        value = bool(value)
+        self.track["favorite"] = value
+        self.favorite_button.blockSignals(True)
+        self.favorite_button.setChecked(value)
+        self.favorite_button.setText("♥" if value else "♡")
+        self.favorite_button.setToolTip("Убрать из избранного" if value else "Добавить в избранное")
+        self.favorite_button.blockSignals(False)
 
     def _resolved_cover(self) -> str:
         cover = self.track.get("cover_path") or ""
@@ -2913,6 +2912,7 @@ class TrackRow(QWidget):
 
 class TrackList(QWidget):
     track_clicked = pyqtSignal(int)
+    favorite_changed = pyqtSignal(int, bool)
     artist_clicked = pyqtSignal(str)
     album_clicked = pyqtSignal(int, str)
 
@@ -2950,6 +2950,7 @@ class TrackList(QWidget):
         for index in range(self.loaded, end):
             row = TrackRow(index, self.tracks[index], self.music_folder, self)
             row.clicked.connect(self.track_clicked.emit)
+            row.favorite_changed.connect(self.favorite_changed.emit)
             row.artist_clicked.connect(self.artist_clicked.emit)
             row.album_clicked.connect(self.album_clicked.emit)
             if self.playing_path:
@@ -4934,6 +4935,9 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(APP_NAME)
+        runtime_icon = _create_runtime_icon()
+        if runtime_icon and runtime_icon.is_file():
+            self.setWindowIcon(QIcon(str(runtime_icon)))
         self.setMinimumSize(1200, 720)
 
         self.settings = load_settings()
@@ -5061,6 +5065,7 @@ class MainWindow(QMainWindow):
 
         self.library = LibraryPage(self.music_folder)
         self.library.track_clicked.connect(self.play_library_index)
+        self.library.track_list.favorite_changed.connect(self._track_favorite_changed)
         self.library.track_list.artist_clicked.connect(self.search_now)
         self.library.track_list.album_clicked.connect(self._open_album_from_link)
         self.library.play_all.connect(self.play_library_all)
@@ -5071,6 +5076,7 @@ class MainWindow(QMainWindow):
         self.history_page.artist_clicked.connect(self.search_now)
         self.favorites_page = FavoritesPage(self.music_folder)
         self.favorites_page.track_clicked.connect(self.play_favorite_index)
+        self.favorites_page.track_list.favorite_changed.connect(self._track_favorite_changed)
         self.favorites_page.track_list.artist_clicked.connect(self.search_now)
         self.favorites_page.track_list.album_clicked.connect(self._open_album_from_link)
         self.favorites_page.play_all.connect(self.play_favorites_all)
@@ -5733,7 +5739,8 @@ class MainWindow(QMainWindow):
         )
         self._log_playback_timing("vlc_engine_initialization", init_ms)
         self.statusBar().showMessage("Аудиодвижок готов.", 2500)
-        self._start_current_after_vlc_ready()
+        # Startup only warms libVLC. Restored track/position remain selected and paused;
+        # playback begins exclusively after the user presses Play.
 
     def _start_current(self) -> None:
         if not (0 <= self.queue_index < len(self.queue)):
@@ -6142,6 +6149,26 @@ class MainWindow(QMainWindow):
             )
             return False
 
+    def _track_favorite_changed(self, track_id: int, value: bool) -> None:
+        if not track_id or not self.on_favorite_changed(track_id, value):
+            return
+        for page_list in (self.library.track_list, self.favorites_page.track_list):
+            for row in page_list.rows:
+                if int(row.track.get("id") or 0) == track_id:
+                    row.set_favorite(value)
+        for track in self.queue:
+            if int(track.get("id") or 0) == track_id:
+                track["favorite"] = bool(value)
+        if self.current_track and int(self.current_track.get("id") or 0) == track_id:
+            self.current_track["favorite"] = bool(value)
+            for favorite_button in (self.now_playing_page.favorite, self.player_bar.favorite_btn):
+                favorite_button.blockSignals(True)
+                favorite_button.setChecked(bool(value))
+                favorite_button.setToolTip("Убрать из избранного" if value else "Добавить в избранное")
+                favorite_button.blockSignals(False)
+        self.favorites_page.refresh()
+        self.favorites_page.set_playing(self.current_path)
+
     def _current_favorite_changed(self, value: bool) -> None:
         if not self.current_track:
             return
@@ -6475,6 +6502,9 @@ class MainWindow(QMainWindow):
             #IconButton:checked {{ background: #332e1b; border-color: #665a2a; color: {ACCENT_HOVER}; }}
             #IconButton[repeatActive="true"] {{ color: {ACCENT}; }}
             #IconButton[repeatOne="true"] {{ background: #2a2926; color: {ACCENT}; }}
+            QToolButton#TrackFavoriteButton {{ color: #777780; border: 0; border-radius: 14px; }}
+            QToolButton#TrackFavoriteButton:hover {{ background: #29292f; color: #f0c94a; }}
+            QToolButton#TrackFavoriteButton:checked {{ color: {ACCENT}; }}
             QToolButton#PlayerTransportButton {{
                 background: transparent;
                 color: #d5d5dc;
