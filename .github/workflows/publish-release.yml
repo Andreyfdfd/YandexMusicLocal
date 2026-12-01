@@ -7,6 +7,7 @@ on:
       - feature/windows-installer-release
       - feature/player-bar-polish
       - feature/sidebar-navigation-polish
+      - fix/embedded-cover-reliability
   workflow_dispatch:
 
 permissions:
