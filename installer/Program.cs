@@ -250,12 +250,60 @@ internal static class Program
         try
         {
             string fullPath = Path.GetFullPath(directory);
-            return File.Exists(Path.Combine(fullPath, InstallMarkerName)) &&
-                   File.Exists(Path.Combine(fullPath, "YandexMusicLocal.exe"));
+            string executable = Path.Combine(fullPath, "YandexMusicLocal.exe");
+            if (!File.Exists(executable))
+                return false;
+
+            if (File.Exists(Path.Combine(fullPath, InstallMarkerName)))
+                return true;
+
+            // Local developer builds from build_local_music.bat do not have an
+            // installer marker. Accept only the explicit stable build marker;
+            // "preview" output must never be treated as the installed release.
+            string buildInfo = Path.Combine(fullPath, "BUILD_INFO.txt");
+            if (!File.Exists(buildInfo))
+                return false;
+            string metadata = File.ReadAllText(buildInfo);
+            return metadata.Contains("Build kind: release", StringComparison.OrdinalIgnoreCase) &&
+                   !metadata.Contains("Build kind: preview", StringComparison.OrdinalIgnoreCase);
         }
         catch
         {
             return false;
+        }
+    }
+
+    private static string? GetShortcutTarget(string shortcutPath)
+    {
+        if (!File.Exists(shortcutPath))
+            return null;
+
+        Type? shellType = Type.GetTypeFromProgID("WScript.Shell");
+        if (shellType is null)
+            return null;
+
+        object? shell = null;
+        object? shortcut = null;
+        try
+        {
+            shell = Activator.CreateInstance(shellType);
+            if (shell is null)
+                return null;
+            dynamic automation = shell;
+            shortcut = automation.CreateShortcut(shortcutPath);
+            dynamic link = shortcut;
+            return (string?)link.TargetPath;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (shortcut is not null && Marshal.IsComObject(shortcut))
+                Marshal.FinalReleaseComObject(shortcut);
+            if (shell is not null && Marshal.IsComObject(shell))
+                Marshal.FinalReleaseComObject(shell);
         }
     }
 
@@ -272,6 +320,13 @@ internal static class Program
         catch { }
 
         candidates.Add(DefaultInstallDirectory);
+        string? desktopTarget = GetShortcutTarget(DesktopShortcutPath);
+        if (!string.IsNullOrWhiteSpace(desktopTarget))
+            candidates.Add(Path.GetDirectoryName(desktopTarget)!);
+        string? startMenuTarget = GetShortcutTarget(StartMenuShortcutPath);
+        if (!string.IsNullOrWhiteSpace(startMenuTarget))
+            candidates.Add(Path.GetDirectoryName(startMenuTarget)!);
+
         return candidates
             .Where(x => !string.IsNullOrWhiteSpace(x))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -283,9 +338,14 @@ internal static class Program
         try
         {
             string marker = Path.Combine(directory, InstallMarkerName);
-            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(marker));
-            if (document.RootElement.TryGetProperty("Version", out JsonElement value))
-                return value.GetString() ?? "неизвестна";
+            if (File.Exists(marker))
+            {
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(marker));
+                if (document.RootElement.TryGetProperty("Version", out JsonElement value))
+                    return value.GetString() ?? "неизвестна";
+            }
+            if (File.Exists(Path.Combine(directory, "BUILD_INFO.txt")))
+                return "локальная стабильная сборка";
         }
         catch { }
         return "неизвестна";
