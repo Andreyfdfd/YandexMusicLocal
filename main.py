@@ -2575,12 +2575,19 @@ class ElidedLabel(QLabel):
 class ClickableElidedLabel(ElidedLabel):
     clicked = pyqtSignal()
 
-    def __init__(self, text: str = "", color: str = TEXT, parent=None):
+    def __init__(
+        self,
+        text: str = "",
+        color: str = TEXT,
+        parent=None,
+        compact: bool = False,
+    ):
         super().__init__(text, color, parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
         self.setMouseTracking(True)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._compact = bool(compact)
         self._text_hit_width = 0
         self._hover_text = False
         self._apply_color()
@@ -2596,6 +2603,14 @@ class ClickableElidedLabel(ElidedLabel):
 
     def _apply_color(self) -> None:
         focused = self.hasFocus()
+        if getattr(self, "_compact", False):
+            background = "rgba(138,118,43,22)" if focused else "transparent"
+            self.setStyleSheet(
+                f"color: {self._color}; border: none; border-radius: 5px; padding: 0px; background: {background};"
+            )
+            self.update()
+            return
+
         border = "#8a762b" if focused else "transparent"
         background = "rgba(255,255,255,8)" if focused else "transparent"
         self.setStyleSheet(
@@ -2603,10 +2618,27 @@ class ClickableElidedLabel(ElidedLabel):
         )
 
     def _apply_hover(self) -> None:
+        if getattr(self, "_compact", False):
+            self.setStyleSheet(
+                f"color: {self._color}; border: none; border-radius: 5px; padding: 0px; background: rgba(255,255,255,8);"
+            )
+            self.update()
+            return
+
         border = "#8a762b" if self.hasFocus() else "#494950"
         self.setStyleSheet(
             f"color: {self._color}; border: 1px solid {border}; border-radius: 5px; padding: 2px 4px; background: rgba(255,255,255,8);"
         )
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if getattr(self, "_compact", False) and self.hasFocus():
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QColor("#8a762b"))
+            painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 5, 5)
+            painter.end()
 
     def focusInEvent(self, event) -> None:
         self._apply_hover() if self._hover_text else self._apply_color()
@@ -3246,6 +3278,10 @@ class AlbumCard(QFrame):
         title_font = QFont("Segoe UI", 10)
         title_font.setWeight(QFont.Weight.DemiBold)
         self.title.setFont(title_font)
+        self.title.setFixedHeight(20)
+        self.title.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
         self.title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         root.addWidget(self.title)
 
@@ -3259,8 +3295,16 @@ class AlbumCard(QFrame):
         listened_ms = int(album.get("listened_ms") or 0)
         if listened_ms > 0:
             suffix.append(f"слушали {format_listening_ms(listened_ms)}")
-        self.subtitle = ClickableElidedLabel(f"{artist}  •  " + "  •  ".join(suffix), MUTED)
+        self.subtitle = ClickableElidedLabel(
+            f"{artist}  •  " + "  •  ".join(suffix),
+            MUTED,
+            compact=True,
+        )
         self.subtitle.setFont(QFont("Segoe UI", 9))
+        self.subtitle.setFixedHeight(20)
+        self.subtitle.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
         self.subtitle.clicked.connect(lambda: self.artist_clicked.emit(artist))
         root.addWidget(self.subtitle)
 
@@ -3547,6 +3591,13 @@ class HomePage(QWidget):
         section.setObjectName("SectionTitle")
         root.addWidget(section)
 
+        self.empty = QLabel("")
+        self.empty.setObjectName("EmptyState")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setWordWrap(True)
+        self.empty.setVisible(False)
+        root.addWidget(self.empty, 1)
+
         self.scroll = QScrollArea()
         self.scroll.setObjectName("ScrollArea")
         self.scroll.setWidgetResizable(True)
@@ -3577,6 +3628,13 @@ class HomePage(QWidget):
         generation = self._query_generation
         self._query_in_progress = True
         self.count.setText("Загружаем альбомы…")
+        if self._albums:
+            self.empty.hide()
+            self.scroll.show()
+        else:
+            self.empty.setText("Загружаем альбомы…")
+            self.empty.show()
+            self.scroll.hide()
 
         # SQLite aggregation is now off the UI thread. Stale query results are
         # discarded when the user changes sorting or a newer refresh is requested.
@@ -3592,8 +3650,21 @@ class HomePage(QWidget):
         self._query_in_progress = False
         self._query_task = None
         if error:
-            self.count.setText("Не удалось загрузить библиотеку")
             self.count.setToolTip(error)
+            if self._albums:
+                self.count.setText(
+                    "Не удалось обновить · показана предыдущая версия"
+                )
+                self.empty.hide()
+                self.scroll.show()
+            else:
+                self.count.setText("Не удалось загрузить библиотеку")
+                self.empty.setText(
+                    "Не удалось загрузить альбомы.\n"
+                    "Проверь доступность папки с музыкой и запусти сканирование ещё раз."
+                )
+                self.empty.show()
+                self.scroll.hide()
             return
 
         self.count.setToolTip("")
@@ -3615,6 +3686,20 @@ class HomePage(QWidget):
         width = max(750, self.scroll.viewport().width())
         self._columns = max(2, min(8, (width - 24) // (ALBUM_CARD_WIDTH + 20)))
         self._created = 0
+
+        if not self._albums:
+            self.grid_widget.setMinimumHeight(1)
+            self.scroll.verticalScrollBar().setValue(0)
+            self.empty.setText(
+                "Альбомов пока нет.\n"
+                "Добавь музыку в выбранную папку, чтобы они появились здесь."
+            )
+            self.empty.show()
+            self.scroll.hide()
+            return
+
+        self.empty.hide()
+        self.scroll.show()
 
         # Reserve the full scroll height without creating a QWidget for every
         # album. Cards are materialized only near the viewport as the user scrolls.
@@ -3954,6 +4039,13 @@ class LibraryPage(QWidget):
             columns.addWidget(label, 6 if text == "Название / исполнитель" else 0)
         root.addLayout(columns)
 
+        self.empty = QLabel("")
+        self.empty.setObjectName("EmptyState")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setWordWrap(True)
+        self.empty.setVisible(False)
+        root.addWidget(self.empty, 1)
+
         self.scroll = QScrollArea()
         self.scroll.setObjectName("ScrollArea")
         self.scroll.setWidgetResizable(True)
@@ -3971,17 +4063,42 @@ class LibraryPage(QWidget):
     def refresh(self, query: str = "") -> None:
         self.genre = self._genre_filter_values.get(self.genre_combo.currentText())
         try:
-            self.results = search_tracks(
+            results = search_tracks(
                 query,
                 self.genre,
                 self.sort_mode,
                 self.reverse,
                 self.music_folder,
             )
-        except Exception:
-            self.results = []
+        except Exception as exc:
+            self.count.setText("Не удалось загрузить треки")
+            self.count.setToolTip(str(exc))
+            if self.results:
+                self.empty.hide()
+                self.scroll.show()
+            else:
+                self.empty.setText(
+                    "Не удалось прочитать музыкальную библиотеку.\n"
+                    "Проверь доступность папки с музыкой и запусти сканирование ещё раз."
+                )
+                self.empty.show()
+                self.scroll.hide()
+            return
+
+        self.results = list(results or [])
+        self.count.setToolTip("")
         self.count.setText(f"{len(self.results)} треков")
         self.track_list.set_tracks(self.results)
+        if self.results:
+            self.empty.hide()
+            self.scroll.show()
+        else:
+            self.empty.setText(
+                "Треки не найдены.\n"
+                "Измени поиск или фильтр либо проверь выбранную папку с музыкой."
+            )
+            self.empty.show()
+            self.scroll.hide()
         QTimer.singleShot(0, lambda: self.track_list.load_visible_covers(0, self.scroll.viewport().height()))
 
     def _genre_changed(self, _text: str) -> None:
