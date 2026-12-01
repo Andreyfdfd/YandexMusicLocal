@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
+      - fix/ambient-wave-always-active
       - fix/album-artist-compilation-metadata
       - feature/now-playing-and-favorites
       - feature/clickable-artist-album-navigation
