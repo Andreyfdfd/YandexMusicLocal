@@ -7,6 +7,7 @@ ENCODED_SOURCE = ROOT / "assets" / "local_music_moon.png.b64"
 SOURCE = ROOT / "image.png"
 ASSET_SOURCE = ROOT / "assets" / "local_music_moon.png"
 ICO = ROOT / "local_music.ico"
+SHORTCUT_ICO = ROOT / "local_music_moon.ico"
 EXPECTED_SHA256 = "73df74ce1701fbb7631c198f9cc581c6a0ba3d59eb2f26db458584566bc75579"
 
 data = base64.b64decode(ENCODED_SOURCE.read_text(encoding="ascii").strip())
@@ -32,4 +33,8 @@ test = Image.open(ICO)
 if not all((n,n) in test.ico.sizes() for n in icon_sizes):
     raise SystemExit(f"ICO sizes not found: {test.ico.sizes()}")
 print(f"Verified original PNG exactly: {source.size}, SHA256={sha}")
-print(f"Generated ICO from source; sizes={sorted(test.ico.sizes())}")
+SHORTCUT_ICO.write_bytes(ICO.read_bytes())
+shortcut_test = Image.open(SHORTCUT_ICO)
+if shortcut_test.ico.sizes() != test.ico.sizes():
+    raise SystemExit("Shortcut ICO verification failed")
+print(f"Generated EXE and shortcut ICO; sizes={sorted(test.ico.sizes())}")
