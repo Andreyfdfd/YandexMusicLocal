@@ -686,6 +686,14 @@ class IncrementalScannerTests(unittest.TestCase):
             0,
         )
 
+    def test_ambient_background_stays_enabled_on_every_page(self):
+        background = mock.Mock()
+        fake_window = type("FakeWindow", (), {})()
+        fake_window.content_background = background
+        # No page-state inspection should disable the persistent ambient effect.
+        main.MainWindow._update_ambient_background(fake_window, 0)
+        background.set_ambient_enabled.assert_called_once_with(True)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4905,11 +4905,12 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ UI
     def _update_ambient_background(self, _index: int = 0) -> None:
+        # The ambient wave is a permanent background animation, not a page effect.
+        # Keep it active while switching between Home, Albums, History, Favorites,
+        # Now Playing, Search, and every other page in the stack.
         background = getattr(self, "content_background", None)
-        stack = getattr(self, "stack", None)
-        library = getattr(self, "library", None)
-        if background is not None and stack is not None:
-            background.set_ambient_enabled(stack.currentWidget() is library)
+        if background is not None:
+            background.set_ambient_enabled(True)
 
     def _build_ui(self) -> None:
         central = QWidget()
