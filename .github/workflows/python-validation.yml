@@ -16,6 +16,7 @@ on:
       - develop
       - fix/various-artist-covers-and-installer-default
       - fix/album-artist-compilation-metadata
+      - feature/now-playing-and-favorites
 
 jobs:
   validate:
