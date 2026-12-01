@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - fix/album-artist-compilation-metadata
       - develop
       - feature/sidebar-navigation-polish
       - fix/embedded-cover-reliability
@@ -16,6 +15,7 @@ on:
       - main
       - develop
       - fix/various-artist-covers-and-installer-default
+      - fix/album-artist-compilation-metadata
 
 jobs:
   validate:
