@@ -2371,6 +2371,18 @@ def set_favorite(track_id: int, value: bool) -> None:
         conn.close()
 
 
+def fetch_favorite_tracks(music_folder: Path) -> list[dict]:
+    conn = db_connect()
+    try:
+        rows = conn.execute(
+            _base_track_sql() + " WHERE t.favorite=1 ORDER BY t.track_name COLLATE NOCASE, "
+            "COALESCE(t.track_artist, a.artist) COLLATE NOCASE"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_track_from_row(row) for row in rows]
+
+
 # ============================================================================
 # ВСПОМОГАТЕЛЬНЫЕ ВИДЖЕТЫ
 # ============================================================================
@@ -2459,6 +2471,7 @@ class Sidebar(QFrame):
     collection_clicked = pyqtSignal()
     history_clicked = pyqtSignal()
     search_clicked = pyqtSignal()
+    favorites_clicked = pyqtSignal()
     folder_clicked = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -2492,14 +2505,17 @@ class Sidebar(QFrame):
         collection = self._make_button("albums", "Альбомы")
         history = self._make_button("history", "История")
         search = self._make_button("search", "Поиск")
+        favorites = self._make_button("favorites", "Любимые треки")
         self.btn_home = home
         self.btn_collection = collection
         self.btn_history = history
         self.btn_search = search
+        self.btn_favorites = favorites
         root.addWidget(home)
         root.addWidget(collection)
         root.addWidget(history)
         root.addWidget(search)
+        root.addWidget(favorites)
 
         root.addSpacing(20)
         sep_label = QLabel("БИБЛИОТЕКА")
@@ -2528,6 +2544,7 @@ class Sidebar(QFrame):
         self.btn_collection.clicked.connect(self.collection_clicked.emit)
         self.btn_history.clicked.connect(self.history_clicked.emit)
         self.btn_search.clicked.connect(self.search_clicked.emit)
+        self.btn_favorites.clicked.connect(self.favorites_clicked.emit)
         self.btn_folder.clicked.connect(self.folder_clicked.emit)
 
     def _icon_for(self, icon_key: str, active: bool = False) -> QIcon:
@@ -2563,6 +2580,14 @@ class Sidebar(QFrame):
             painter.drawEllipse(QRectF(3, 3, 18, 18))
             painter.drawLine(12, 7, 12, 12)
             painter.drawLine(12, 12, 16, 14)
+        elif icon_key == "favorites":
+            heart = QPainterPath()
+            heart.moveTo(12, 20)
+            heart.cubicTo(8, 17, 3, 13, 3, 8)
+            heart.cubicTo(3, 3, 9, 2, 12, 7)
+            heart.cubicTo(15, 2, 21, 3, 21, 8)
+            heart.cubicTo(21, 13, 16, 17, 12, 20)
+            painter.drawPath(heart)
         elif icon_key == "search":
             painter.drawEllipse(QRectF(4, 4, 13.5, 13.5))
             painter.drawLine(16, 16, 21, 21)
@@ -2602,7 +2627,7 @@ class Sidebar(QFrame):
         return button
 
     def set_active(self, button: Optional[QToolButton]) -> None:
-        for candidate in (self.btn_home, self.btn_collection, self.btn_history, self.btn_search):
+        for candidate in (self.btn_home, self.btn_collection, self.btn_history, self.btn_search, self.btn_favorites):
             candidate.blockSignals(True)
             candidate.setChecked(candidate is button)
             candidate.blockSignals(False)
@@ -4245,7 +4270,17 @@ class PlayerFavoriteButton(QToolButton):
         painter.end()
 
 
+class PlayerBarTrackArea(QFrame):
+    clicked = pyqtSignal()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
 class PlayerBar(QFrame):
+    open_now_playing = pyqtSignal()
     play_pause = pyqtSignal()
     previous = pyqtSignal()
     next = pyqtSignal()
@@ -4287,10 +4322,15 @@ class PlayerBar(QFrame):
         self.album.setFont(QFont("Segoe UI", 8))
         info.addWidget(self.album)
         left.addLayout(info)
-        left_widget = QWidget()
+        left_widget = PlayerBarTrackArea()
         left_widget.setLayout(left)
         left_widget.setMinimumWidth(270)
         left_widget.setMaximumWidth(360)
+        left_widget.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        left_widget.setToolTip("Открыть экран текущего трека")
+        left_widget.clicked.connect(self.open_now_playing.emit)
+        for clickable_child in (self.cover, self.title, self.artist, self.album):
+            clickable_child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         root.addWidget(left_widget)
 
         center = QVBoxLayout()
@@ -4451,6 +4491,207 @@ class PlayerBar(QFrame):
             self.queue.setCurrentIndex(current_index)
         self.queue.set_summary_text(f"Очередь · {len(queue)}" if queue else "Очередь")
         self._queue_block = False
+
+
+class FavoritesPage(QWidget):
+    track_clicked = pyqtSignal(int)
+    play_all = pyqtSignal()
+    shuffle_all = pyqtSignal()
+
+    def __init__(self, music_folder: Path, parent=None):
+        super().__init__(parent)
+        self.music_folder = music_folder
+        self.results: list[dict] = []
+        root = QVBoxLayout(self)
+        root.setContentsMargins(28, 12, 28, 24)
+        root.setSpacing(14)
+        heading = QHBoxLayout()
+        titles = QVBoxLayout()
+        self.title = QLabel("Любимые треки")
+        self.title.setObjectName("PageTitle")
+        titles.addWidget(self.title)
+        self.count = QLabel("0 треков")
+        self.count.setObjectName("MutedText")
+        titles.addWidget(self.count)
+        heading.addLayout(titles)
+        heading.addStretch()
+        shuffle = IconButton("🔀", 40, "Перемешать любимые треки")
+        shuffle.clicked.connect(self.shuffle_all.emit)
+        heading.addWidget(shuffle)
+        play = QPushButton("▶  Слушать всё")
+        play.setObjectName("AccentButton")
+        play.clicked.connect(self.play_all.emit)
+        heading.addWidget(play)
+        root.addLayout(heading)
+        self.empty = QLabel("Здесь появятся треки, которым ты поставишь лайк")
+        self.empty.setObjectName("EmptyState")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.empty)
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName("ScrollArea")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.track_list = TrackList(self.music_folder)
+        self.track_list.track_clicked.connect(self.track_clicked.emit)
+        self.scroll.setWidget(self.track_list)
+        root.addWidget(self.scroll, 1)
+        self.scroll.verticalScrollBar().valueChanged.connect(self._on_scroll)
+
+    def refresh(self) -> None:
+        try:
+            self.results = fetch_favorite_tracks(self.music_folder)
+        except Exception as exc:
+            self.results = []
+            self.count.setToolTip(str(exc))
+        self.count.setText(f"{len(self.results)} треков")
+        self.empty.setVisible(not self.results)
+        self.scroll.setVisible(bool(self.results))
+        self.track_list.set_tracks(self.results)
+        QTimer.singleShot(0, lambda: self.track_list.load_visible_covers(0, self.scroll.viewport().height()))
+
+    def set_playing(self, path: str) -> None:
+        self.track_list.set_playing_path(path)
+
+    def _on_scroll(self, value: int) -> None:
+        bar = self.scroll.verticalScrollBar()
+        self.track_list.maybe_load_more(value, bar.maximum())
+        self.track_list.load_visible_covers(value, self.scroll.viewport().height())
+
+
+class NowPlayingPage(QWidget):
+    back_requested = pyqtSignal()
+    play_pause = pyqtSignal()
+    previous = pyqtSignal()
+    next = pyqtSignal()
+    favorite_changed = pyqtSignal(bool)
+    seek = pyqtSignal(int)
+    open_album = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._seeking = False
+        root = QVBoxLayout(self)
+        root.setContentsMargins(28, 16, 28, 20)
+        root.setSpacing(16)
+        top = QHBoxLayout()
+        back = QPushButton("←  Назад")
+        back.setObjectName("GhostButton")
+        back.clicked.connect(self.back_requested.emit)
+        top.addWidget(back)
+        top.addStretch()
+        root.addLayout(top)
+        content = QHBoxLayout()
+        content.setSpacing(32)
+        self.cover = AsyncCover(340, 24)
+        self.cover.setFixedSize(340, 340)
+        content.addWidget(self.cover, alignment=Qt.AlignmentFlag.AlignVCenter)
+        details = QVBoxLayout()
+        details.setSpacing(12)
+        caption = QLabel("СЕЙЧАС ИГРАЕТ")
+        caption.setObjectName("AccentCaption")
+        details.addWidget(caption)
+        self.title = QLabel("Ничего не играет")
+        self.title.setObjectName("PageTitleLarge")
+        self.title.setWordWrap(True)
+        details.addWidget(self.title)
+        self.artist = QLabel("—")
+        self.artist.setObjectName("HeroArtist")
+        details.addWidget(self.artist)
+        self.album = QLabel("Альбом: —")
+        self.album.setObjectName("HeroMeta")
+        details.addWidget(self.album)
+        self.meta = QLabel("—")
+        self.meta.setObjectName("HeroMetaSecondary")
+        details.addWidget(self.meta)
+        details.addSpacing(18)
+        progress = QHBoxLayout()
+        self.elapsed = QLabel("00:00")
+        self.elapsed.setObjectName("TinyText")
+        self.elapsed.setFixedWidth(52)
+        progress.addWidget(self.elapsed)
+        self.slider = SeekSlider()
+        self.slider.setObjectName("ProgressSlider")
+        self.slider.setRange(0, 1000)
+        self.slider.sliderPressed.connect(lambda: setattr(self, "_seeking", True))
+        self.slider.sliderReleased.connect(self._seek_released)
+        progress.addWidget(self.slider, 1)
+        self.total = QLabel("00:00")
+        self.total.setObjectName("TinyText")
+        self.total.setFixedWidth(52)
+        progress.addWidget(self.total)
+        details.addLayout(progress)
+        controls = QHBoxLayout()
+        controls.setSpacing(10)
+        prev = TransportButton("previous", "Предыдущий трек")
+        prev.clicked.connect(self.previous.emit)
+        controls.addWidget(prev)
+        self.play_button = PlayerPlayButton()
+        self.play_button.setFixedSize(60, 60)
+        self.play_button.clicked.connect(self.play_pause.emit)
+        controls.addWidget(self.play_button)
+        nxt = TransportButton("next", "Следующий трек")
+        nxt.clicked.connect(self.next.emit)
+        controls.addWidget(nxt)
+        self.favorite = PlayerFavoriteButton()
+        self.favorite.toggled.connect(self.favorite_changed.emit)
+        controls.addWidget(self.favorite)
+        album_btn = QPushButton("Открыть альбом")
+        album_btn.setObjectName("GhostButton")
+        album_btn.clicked.connect(self.open_album.emit)
+        controls.addWidget(album_btn)
+        controls.addStretch()
+        details.addLayout(controls)
+        details.addStretch()
+        content.addLayout(details, 1)
+        root.addLayout(content, 1)
+
+    def _seek_released(self) -> None:
+        self._seeking = False
+        self.seek.emit(self.slider.value())
+
+    def set_track(self, track: Optional[dict], position: int = 0, elapsed: str = "00:00",
+                  total: str = "00:00", playing: bool = False) -> None:
+        if not track:
+            self.title.setText("Ничего не играет")
+            self.artist.setText("—")
+            self.album.setText("Альбом: —")
+            self.meta.setText("—")
+            self.cover.reset()
+            self.set_favorite(False, enabled=False)
+            self.set_progress(0, 0, False)
+            return
+        self.title.setText(safe_text(track.get("track_name"), "Неизвестный трек"))
+        self.artist.setText(safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"))
+        self.album.setText(f"Альбом: {safe_text(track.get('album'), '—')}")
+        self.meta.setText(f"{safe_text(track.get('genre'), 'Разное')} · {track.get('year') or '—'} · {format_ms(track.get('duration_ms'))}")
+        cover_path = track.get("cover_path") or ""
+        self.cover.load_track(str(track.get("file_path") or ""), cover_path if is_valid_cover_file(cover_path) else "")
+        self.set_favorite(bool(track.get("favorite")), enabled=bool(track.get("id")))
+        self.set_playing(playing)
+        self.elapsed.setText(elapsed)
+        self.total.setText(total)
+        self.slider.setValue(max(0, min(1000, int(position))))
+
+    def set_favorite(self, value: bool, enabled: bool = True) -> None:
+        self.favorite.blockSignals(True)
+        self.favorite.setChecked(bool(value))
+        self.favorite.setEnabled(enabled)
+        self.favorite.setToolTip("Убрать из избранного" if value else "Добавить в избранное")
+        self.favorite.blockSignals(False)
+
+    def set_playing(self, playing: bool) -> None:
+        self.play_button.set_playing(playing)
+
+    def set_progress(self, current: int, total: int, playing: bool) -> None:
+        if not self._seeking:
+            value = int(current * 1000 / total) if total > 0 else 0
+            self.slider.blockSignals(True)
+            self.slider.setValue(max(0, min(1000, value)))
+            self.slider.blockSignals(False)
+        self.elapsed.setText(format_ms(current))
+        self.total.setText(format_ms(total))
+        self.set_playing(playing)
 
 
 # ============================================================================
@@ -4682,6 +4923,7 @@ class MainWindow(QMainWindow):
         self.sidebar.collection_clicked.connect(self.show_albums)
         self.sidebar.history_clicked.connect(self.show_history)
         self.sidebar.search_clicked.connect(self.show_search)
+        self.sidebar.favorites_clicked.connect(self.show_favorites)
         self.sidebar.folder_clicked.connect(self.choose_music_folder)
         root.addWidget(self.sidebar)
 
@@ -4719,15 +4961,31 @@ class MainWindow(QMainWindow):
 
         self.history_page = ListeningHistoryPage()
         self.history_page.track_activated.connect(self.play_history_path)
+        self.favorites_page = FavoritesPage(self.music_folder)
+        self.favorites_page.track_clicked.connect(self.play_favorite_index)
+        self.favorites_page.play_all.connect(self.play_favorites_all)
+        self.favorites_page.shuffle_all.connect(self.shuffle_favorites)
+        self.now_playing_page = NowPlayingPage()
+        self.now_playing_page.back_requested.connect(self.show_home)
+        self.now_playing_page.play_pause.connect(self.toggle_play_pause)
+        self.now_playing_page.previous.connect(self.play_previous)
+        self.now_playing_page.next.connect(self.play_next)
+        self.now_playing_page.favorite_changed.connect(self._current_favorite_changed)
+        self.now_playing_page.seek.connect(self.seek_to)
+        self.now_playing_page.open_album.connect(self._open_current_album)
+
         self.stack.addWidget(self.library)
         self.stack.addWidget(self.home)
         self.stack.addWidget(self.album_page)
         self.stack.addWidget(self.history_page)
+        self.stack.addWidget(self.favorites_page)
+        self.stack.addWidget(self.now_playing_page)
         content_layout.addWidget(self.stack, 1)
         self.stack.currentChanged.connect(self._update_ambient_background)
         self._update_ambient_background(self.stack.currentIndex())
 
         self.player_bar = PlayerBar()
+        self.player_bar.open_now_playing.connect(self.show_now_playing)
         self.player_bar.play_pause.connect(self.toggle_play_pause)
         self.player_bar.previous.connect(self.play_previous)
         self.player_bar.next.connect(self.play_next)
@@ -5145,6 +5403,33 @@ class MainWindow(QMainWindow):
         self.sidebar.set_active(self.sidebar.btn_history)
         self.history_page.refresh()
 
+    def show_favorites(self) -> None:
+        self.stack.setCurrentWidget(self.favorites_page)
+        self.sidebar.set_active(self.sidebar.btn_favorites)
+        self.favorites_page.refresh()
+        self.favorites_page.set_playing(self.current_path)
+
+    def show_now_playing(self) -> None:
+        self.now_playing_page.set_track(
+            self.current_track, self.player_bar.progress.value(),
+            self.player_bar.time.text(), self.player_bar.duration.text(),
+            self.player_bar.play_btn._playing
+        )
+        self.stack.setCurrentWidget(self.now_playing_page)
+        self.sidebar.set_active(None)
+
+    def play_favorites_all(self) -> None:
+        self._set_queue(fetch_favorite_tracks(self.music_folder), 0, False)
+
+    def shuffle_favorites(self) -> None:
+        tracks = fetch_favorite_tracks(self.music_folder)
+        random.shuffle(tracks)
+        self._set_queue(tracks, 0, True)
+
+    def play_favorite_index(self, index: int) -> None:
+        if self.favorites_page.results:
+            self._set_queue(self.favorites_page.results, index, False)
+
     def play_history_path(self, path: str) -> None:
         if not path or not Path(path).is_file():
             self.statusBar().showMessage("Файл из истории больше не найден на диске", 5000)
@@ -5377,6 +5662,8 @@ class MainWindow(QMainWindow):
         self.current_track = track
         self.track_duration = int(track.get("duration_ms") or 0)
         self.player_bar.set_track(track)
+        self.now_playing_page.set_track(track, 0, "00:00", format_ms(self.track_duration), True)
+        self.favorites_page.set_playing(path)
         self.player_bar.set_playing(True)
         self.player_bar.set_queue(self.queue, self.queue_index)
         self.player_bar.set_progress(0, self.track_duration)
@@ -5406,15 +5693,18 @@ class MainWindow(QMainWindow):
                 self.player.pause()
                 self.player_bar.set_playing(False)
                 self.home.now.set_playing(False)
+                self.now_playing_page.set_playing(False)
             else:
                 self.player.play()
                 self.player_bar.set_playing(True)
                 self.home.now.set_playing(True)
+                self.now_playing_page.set_playing(True)
         except Exception:
             try:
                 self.player.play()
                 self.player_bar.set_playing(True)
                 self.home.now.set_playing(True)
+                self.now_playing_page.set_playing(True)
             except Exception:
                 pass
 
@@ -5450,6 +5740,7 @@ class MainWindow(QMainWindow):
                     self.player.stop()
                 self.player_bar.set_playing(False)
                 self.home.now.set_playing(False)
+                self.now_playing_page.set_playing(False)
                 return
 
         self.queue_index = next_index
@@ -5597,6 +5888,8 @@ class MainWindow(QMainWindow):
         self.current_track = track
         self.track_duration = int(track.get("duration_ms") or 0)
         self.player_bar.set_track(track)
+        self.now_playing_page.set_track(track, 0, "00:00", format_ms(self.track_duration), False)
+        self.favorites_page.set_playing(path)
         self.player_bar.set_playing(False)
         self.player_bar.set_queue(self.queue, self.queue_index)
         self.player_bar.set_progress(0, self.track_duration)
@@ -5624,6 +5917,7 @@ class MainWindow(QMainWindow):
             self.player_bar.set_progress(current, total)
             is_playing = state == vlc.State.Playing
             self.player_bar.set_playing(is_playing)
+            self.now_playing_page.set_progress(current, total, is_playing)
 
             if self._listening_active and is_playing:
                 now = time.monotonic()
@@ -5666,6 +5960,8 @@ class MainWindow(QMainWindow):
         if not self.on_favorite_changed(track_id, value):
             return
         self.current_track["favorite"] = bool(value)
+        self.favorites_page.refresh()
+        self.now_playing_page.set_favorite(bool(value))
         self.player_bar.favorite_btn.setToolTip(
             "Убрать из избранного" if value else "Добавить в избранное"
         )
