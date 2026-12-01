@@ -13,6 +13,7 @@ on:
       - fix/album-artist-compilation-metadata
       - feature/now-playing-and-favorites
       - feature/clickable-artist-album-navigation
+      - feature/clickable-artist-album-navigation
   workflow_dispatch:
 
 permissions:
