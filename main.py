@@ -1851,7 +1851,7 @@ class CoverRepairTask(QRunnable):
 
 class OnlineCoverRepairSignals(QObject):
     progress = pyqtSignal(int, int, str)
-    finished = pyqtSignal(int, int, int)
+    finished = pyqtSignal(int, int, int, bool)
     error = pyqtSignal(str)
 
 
@@ -1863,13 +1863,18 @@ class OnlineCoverRepairTask(QRunnable):
     def __init__(self):
         super().__init__()
         self.signals = OnlineCoverRepairSignals()
+        self.cancel_event = threading.Event()
         self.setAutoDelete(True)
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
 
     def run(self) -> None:
         conn = None
         found = 0
         misses = 0
         total = 0
+        processed = 0
         try:
             conn = db_connect()
             now = time.time()
@@ -1888,6 +1893,8 @@ class OnlineCoverRepairTask(QRunnable):
             ]
             total = len(todo)
             for index, (album_id, artist, album, _cover, _checked, _status) in enumerate(todo, 1):
+                if self.cancel_event.is_set():
+                    break
                 artwork = find_cover_bytes(str(artist or ""), str(album or ""))
                 saved_path = save_cover_bytes(artwork) if artwork else None
                 if saved_path and Path(saved_path).is_file():
@@ -1905,8 +1912,9 @@ class OnlineCoverRepairTask(QRunnable):
                     (album_id, time.time(), status),
                 )
                 conn.commit()
-                self.signals.progress.emit(index, total, f"{artist} — {album}")
-            self.signals.finished.emit(found, misses, total)
+                processed += 1
+                self.signals.progress.emit(processed, total, f"{artist} — {album}")
+            self.signals.finished.emit(found, misses, processed, self.cancel_event.is_set())
         except Exception as exc:
             self.signals.error.emit(str(exc))
         finally:
@@ -4835,10 +4843,13 @@ class MainWindow(QMainWindow):
 
     def start_online_cover_repair(self) -> None:
         if self._online_cover_repair_task is not None:
+            self._online_cover_repair_task.cancel()
+            self.home.online_covers_button.setEnabled(False)
+            self.home.online_covers_button.setText("Останавливаем…")
             return
         button = self.home.online_covers_button
-        button.setEnabled(False)
-        button.setText("Поиск обложек…")
+        button.setEnabled(True)
+        button.setText("Остановить поиск")
         self.statusBar().showMessage("Ищем недостающие обложки в MusicBrainz / Cover Art Archive…")
         task = OnlineCoverRepairTask()
         self._online_cover_repair_task = task
@@ -4852,7 +4863,7 @@ class MainWindow(QMainWindow):
             f"Поиск обложек: {current:,}/{total:,} · {album_label}".replace(",", " ")
         )
 
-    def _online_cover_finished(self, found: int, misses: int, total: int) -> None:
+    def _online_cover_finished(self, found: int, misses: int, total: int, cancelled: bool) -> None:
         self._online_cover_repair_task = None
         button = self.home.online_covers_button
         button.setEnabled(True)
@@ -4887,10 +4898,13 @@ class MainWindow(QMainWindow):
                         queued_track["cover_path"] = self.current_track["cover_path"]
                 self.home.set_now_playing(self.current_track)
                 self.player_bar.set_track(self.current_track)
-        self.statusBar().showMessage(
-            f"Поиск обложек завершён: найдено {found}, не найдено {misses} (проверено {total})",
-            10000,
-        )
+        if total == 0:
+            message = "Все альбомы уже с обложками или недавно проверялись онлайн."
+        elif cancelled:
+            message = f"Поиск остановлен: найдено {found}, не найдено {misses}, обработано {total}."
+        else:
+            message = f"Поиск обложек завершён: найдено {found}, не найдено {misses} (проверено {total})."
+        self.statusBar().showMessage(message, 10000)
 
     def _online_cover_error(self, message: str) -> None:
         self._online_cover_repair_task = None
