@@ -101,6 +101,9 @@ jobs:
           }
           Write-Host 'Updater and Preview-cleanup syntax validated.' -ForegroundColor Green
 
+      - name: Generate app icon from repository image.png
+        run: python prepare_exact_icon.py
+
       - name: Install PyInstaller
         run: python -m pip install --upgrade pyinstaller
 
