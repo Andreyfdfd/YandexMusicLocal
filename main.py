@@ -2450,31 +2450,58 @@ class ClickableElidedLabel(ElidedLabel):
     def __init__(self, text: str = "", color: str = TEXT, parent=None):
         super().__init__(text, color, parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+        self.setMouseTracking(True)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.setStyleSheet(
-            f"color: {self._color}; border: 1px solid transparent; border-radius: 5px; padding: 2px 4px;"
+        self._text_hit_width = 0
+        self._hover_text = False
+        self._apply_color()
+
+    def _update_text_hit_width(self) -> int:
+        # The QLabel may fill the row for layout purposes; only the rendered
+        # text and its small horizontal padding should intercept clicks.
+        metrics = QFontMetrics(self.font())
+        self._text_hit_width = min(
+            self.width(), metrics.horizontalAdvance(self.text()) + 10
         )
+        return self._text_hit_width
 
     def _apply_color(self) -> None:
         self.setStyleSheet(
             f"color: {self._color}; border: 1px solid transparent; border-radius: 5px; padding: 2px 4px;"
         )
 
-    def enterEvent(self, event) -> None:
+    def _apply_hover(self) -> None:
         self.setStyleSheet(
             f"color: {self._color}; border: 1px solid #494950; border-radius: 5px; padding: 2px 4px; background: rgba(255,255,255,8);"
         )
+
+    def enterEvent(self, event) -> None:
+        self._update_text_hit_width()
         super().enterEvent(event)
 
+    def mouseMoveEvent(self, event) -> None:
+        hover_text = event.pos().x() <= self._update_text_hit_width()
+        if hover_text != self._hover_text:
+            self._hover_text = hover_text
+            self._apply_hover() if hover_text else self._apply_color()
+        super().mouseMoveEvent(event)
+
     def leaveEvent(self, event) -> None:
+        self._hover_text = False
         self._apply_color()
         super().leaveEvent(event)
 
     def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and event.pos().x() <= self._update_text_hit_width()
+        ):
             self.clicked.emit()
             event.accept()
             return
+        # Let clicks in the empty area pass through to the row/container,
+        # so they perform the normal track-open action instead.
+        event.ignore()
         super().mousePressEvent(event)
 
 
