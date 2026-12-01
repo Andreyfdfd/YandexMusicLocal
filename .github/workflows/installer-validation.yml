@@ -5,6 +5,7 @@ on:
     branches:
       - fix/album-artist-compilation-metadata
       - feature/now-playing-and-favorites
+      - fix/ambient-wave-always-active
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
