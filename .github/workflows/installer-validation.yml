@@ -5,12 +5,15 @@ on:
     branches:
       - fix/album-artist-compilation-metadata
       - feature/now-playing-and-favorites
+      - fix/ambient-wave-always-active
   pull_request:
     branches:
       - fix/ambient-wave-always-active
       - fix/various-artist-covers-and-installer-default
+      - fix/ambient-wave-always-active
       - fix/album-artist-compilation-metadata
       - feature/now-playing-and-favorites
+      - feature/clickable-artist-album-navigation
   workflow_dispatch:
 
 permissions:
