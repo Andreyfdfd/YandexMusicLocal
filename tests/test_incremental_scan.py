@@ -54,6 +54,49 @@ class IncrementalScannerTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_embedded_cover_is_saved_to_album_during_scan(self):
+        track = self.make_track(self.music, "embedded.mp3")
+        image_stream = BytesIO()
+        from PIL import Image
+        Image.new("RGB", (24, 24), (180, 40, 90)).save(image_stream, format="PNG")
+        cover = image_stream.getvalue()
+
+        class APIC:
+            def __init__(self, data):
+                self.data = data
+                self.type = 3
+
+        class Tags(dict):
+            def getall(self, key):
+                return self.get(key, [])
+
+        fake_audio = type("FakeAudio", (), {
+            "tags": Tags({"APIC": [APIC(cover)]}),
+            "pictures": [],
+        })()
+        metadata = {
+            "artist": "Test Artist",
+            "album": "Test Album",
+            "title": "Embedded",
+            "genre": "Test",
+            "year": 2024,
+            "duration_ms": 1000,
+            "_audio": fake_audio,
+        }
+        with mock.patch.object(main.ScanTask, "parse_media", return_value=metadata):
+            self.assertEqual(self.run_scan(self.music), (1, 0))
+
+        conn = sqlite3.connect(main.DB_PATH)
+        try:
+            row = conn.execute("SELECT cover_path FROM albums").fetchone()
+        finally:
+            conn.close()
+        self.assertIsNotNone(row)
+        self.assertTrue(row[0] and Path(row[0]).is_file())
+        with Image.open(row[0]) as decoded:
+            self.assertEqual(decoded.format, "JPEG")
+            self.assertEqual(decoded.size, (24, 24))
+
     def test_unchanged_tracks_skip_metadata_parsing(self):
         track = self.make_track(self.music, "one.mp3")
         self.assertEqual(self.run_scan(self.music), (1, 0))
