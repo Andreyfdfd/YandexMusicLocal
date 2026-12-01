@@ -8,6 +8,7 @@ on:
       - feature/sidebar-navigation-polish
       - fix/embedded-cover-reliability
       - fix/various-artist-covers-and-installer-default
+      - fix/album-artist-compilation-metadata
   pull_request:
     branches:
       - main
