@@ -1165,7 +1165,7 @@ def resolve_track_cover_path(
             sidecar = None
 
     identity = (
-        f"cover-resolver-v2|{os.path.normcase(str(source))}|"
+        f"cover-resolver-v3|{os.path.normcase(str(source))}|"
         f"{source_stat.st_size}|{source_stat.st_mtime_ns}|{sidecar_fingerprint}"
     )
     cache_key = hashlib.sha1(identity.encode("utf-8", "surrogatepass")).hexdigest()
@@ -1407,8 +1407,16 @@ class TrackCoverTask(QRunnable):
         try:
             cover_path = resolve_track_cover_path(self.audio_path, self.fallback_path)
             image = load_qimage_from_cover(cover_path, self.size) if cover_path else None
+            if image is None or image.isNull():
+                _artwork_log(
+                    f"display resolve miss | {self.audio_path} | "
+                    f"fallback={self.fallback_path or ''} | resolved={cover_path or ''}"
+                )
             self.signals.ready.emit((self.token, image))
-        except Exception:
+        except Exception as exc:
+            _artwork_log(
+                f"display task failed | {self.audio_path} | {type(exc).__name__}: {exc}"
+            )
             try:
                 self.signals.ready.emit((self.token, None))
             except RuntimeError:
@@ -1865,8 +1873,10 @@ class CoverRepairTask(QRunnable):
                         self.signals.progress.emit(index, total)
                     continue
 
+                # Try every track in the album until artwork is found: it is
+                # common for only some files in an album to carry embedded art.
                 track_rows = conn.execute(
-                    "SELECT file_path, relative_path FROM tracks WHERE album_id=? ORDER BY id LIMIT 12",
+                    "SELECT file_path, relative_path FROM tracks WHERE album_id=? ORDER BY id",
                     (album_id,),
                 ).fetchall()
 
@@ -1892,7 +1902,11 @@ class CoverRepairTask(QRunnable):
                 if found is not None:
                     saved = save_cover_bytes(found)
                     if saved:
-                        conn.execute("UPDATE albums SET cover_path=? WHERE id=?", (saved, album_id))
+                        conn.execute(
+                            "UPDATE albums SET cover_path=? WHERE id=? "
+                            "AND (cover_path IS NULL OR cover_path='')",
+                            (saved, album_id),
+                        )
                         repaired += 1
 
                 if index == 1 or index % 30 == 0 or index == total:
@@ -4902,10 +4916,40 @@ class MainWindow(QMainWindow):
         self._cover_repair_task = None
         if repaired:
             COVER_CACHE.clear()
-            if self.stack.currentWidget() is self.home:
+            current_page = self.stack.currentWidget()
+            if current_page is self.home:
                 mode, reverse = self.home.sort.current()
                 self.home.load_albums(mode, reverse)
-            self.statusBar().showMessage(f"Обложки восстановлены: {repaired}", 4000)
+            else:
+                self.home._loaded_once = False
+            # Re-query all views whose album-level cover paths may have changed.
+            query = (
+                self.search_header.edit.text().strip()
+                if self.sidebar.btn_search.isChecked() else ""
+            )
+            self.library.refresh(query)
+            self.library.set_playing(self.current_path)
+            if current_page is self.album_page and self.album_page.album_id is not None:
+                self.album_page.load(self.album_page.album_id)
+                self.album_page.track_list.set_playing_path(self.current_path)
+            if self.current_track:
+                album_info = fetch_album_info(int(self.current_track.get("album_id") or 0))
+                self.current_track["cover_path"] = album_info.get("cover_path", "") if album_info else ""
+                for queued_track in self.queue:
+                    if (
+                        queued_track.get("artist") == self.current_track.get("artist")
+                        and queued_track.get("album") == self.current_track.get("album")
+                    ):
+                        queued_track["cover_path"] = self.current_track["cover_path"]
+                self.player_bar.set_track(self.current_track)
+                self.home.set_now_playing(self.current_track)
+            self.statusBar().showMessage(
+                f"Обложки восстановлены из метаданных: {repaired} альбомов", 7000
+            )
+        else:
+            self.statusBar().showMessage(
+                "Проверка обложек завершена: встроенные изображения не обнаружены.", 7000
+            )
 
     def start_online_cover_repair(self) -> None:
         if self._online_cover_repair_task is not None:
