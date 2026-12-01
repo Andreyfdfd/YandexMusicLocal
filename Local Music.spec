@@ -8,7 +8,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('local_music.ico', '.')],
     hiddenimports=['vlc'] + mutagen_hiddenimports,
     hookspath=[],
     hooksconfig={},
