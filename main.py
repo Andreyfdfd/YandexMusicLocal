@@ -354,6 +354,7 @@ from PyQt6.QtGui import (
     QFont,
     QFontMetrics,
     QCursor,
+    QIcon,
     QPixmap,
     QImage,
     QPainter,
@@ -397,6 +398,7 @@ from PyQt6.QtWidgets import (
     QTableWidgetItem,
     QHeaderView,
 )
+from PyQt6.QtCore import QByteArray
 
 from PIL import Image, ImageOps
 
@@ -2232,10 +2234,10 @@ class Sidebar(QFrame):
         root.addWidget(sub)
         root.addSpacing(24)
 
-        home = self._make_button("⌂", "Главная")
-        collection = self._make_button("▦", "Альбомы")
-        history = self._make_button("◷", "История")
-        search = self._make_button("⌕", "Поиск")
+        home = self._make_button("home", "Главная")
+        collection = self._make_button("albums", "Альбомы")
+        history = self._make_button("history", "История")
+        search = self._make_button("search", "Поиск")
         self.btn_home = home
         self.btn_collection = collection
         self.btn_history = history
@@ -2245,12 +2247,12 @@ class Sidebar(QFrame):
         root.addWidget(history)
         root.addWidget(search)
 
-        root.addSpacing(18)
+        root.addSpacing(20)
         sep_label = QLabel("БИБЛИОТЕКА")
         sep_label.setObjectName("SidebarCaption")
         root.addWidget(sep_label)
 
-        folder = self._make_button("▣", "Папка музыки")
+        folder = self._make_button("folder", "Папка музыки")
         folder.setCheckable(False)
         folder.setAutoExclusive(False)
         self.btn_folder = folder
@@ -2274,16 +2276,40 @@ class Sidebar(QFrame):
         self.btn_search.clicked.connect(self.search_clicked.emit)
         self.btn_folder.clicked.connect(self.folder_clicked.emit)
 
-    def _make_button(self, icon: str, title: str) -> QToolButton:
+    _NAV_ICONS = {
+        "home": '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-6h5v6"/>',
+        "albums": '<rect x="4" y="4" width="13" height="13" rx="2.2"/><path d="M8 8h13v13H8z"/>',
+        "history": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+        "search": '<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/>',
+        "folder": '<path d="M3 7.5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/>',
+    }
+
+    def _icon_for(self, icon_key: str, active: bool = False) -> QIcon:
+        color = "#ffdf00" if active else "#a9a9b2"
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
+            'viewBox="0 0 24 24" fill="none" stroke="' + color + '" '
+            'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+            + self._NAV_ICONS.get(icon_key, "") + '</svg>'
+        )
+        pixmap = QPixmap.fromImage(QImage.fromData(QByteArray(svg.encode("utf-8"))))
+        return QIcon(pixmap)
+
+    def _make_button(self, icon_key: str, title: str) -> QToolButton:
         button = QToolButton()
         button.setObjectName("SideButton")
-        button.setText(f"{icon}   {title}")
+        button.setText(title)
+        button.setIcon(self._icon_for(icon_key))
+        button.setProperty("iconKey", icon_key)
         button.setCheckable(True)
         button.setAutoExclusive(True)
         button.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        button.setMinimumHeight(50)
-        button.setFont(QFont("Segoe UI", 13))
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        button.setIconSize(QSize(20, 20))
+        button.setMinimumHeight(46)
+        button.setFont(QFont("Segoe UI", 12))
+        button.setToolTip(title)
+        button.toggled.connect(lambda checked, b=button, key=icon_key: b.setIcon(self._icon_for(key, checked)))
         return button
 
     def set_active(self, button: Optional[QToolButton]) -> None:
@@ -5398,23 +5424,29 @@ class MainWindow(QMainWindow):
             #SideButton {{
                 background: transparent;
                 border: 1px solid transparent;
-                border-radius: 17px;
-                color: #b4b4bc;
+                border-radius: 15px;
+                color: #b8b8c1;
                 text-align: left;
-                padding: 0 18px;
-                font-size: 14px;
+                padding: 0 15px;
+                font-size: 13px;
+                font-weight: 550;
+                spacing: 12px;
             }}
             #SideButton:hover {{
-                background: #171719;
-                border-color: #242427;
-                color: white;
+                background: #1c1c20;
+                border-color: #2b2b30;
+                color: #f5f5f7;
             }}
             #SideButton:checked {{
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 #2b281b, stop:1 #1c1b17);
-                border-color: #3a3520;
-                color: {ACCENT};
-                font-weight: 650;
+                    stop:0 #302b1c, stop:0.72 #23221e, stop:1 #1d1d20);
+                border: 1px solid #49412a;
+                color: #ffdf00;
+                font-weight: 700;
+            }}
+            #SideButton:pressed {{
+                background: #3a321d;
+                border-color: #65562b;
             }}
             #Content {{ background: transparent; }}
             #PlayerBarContainer, #LibraryPage {{ background: transparent; }}
