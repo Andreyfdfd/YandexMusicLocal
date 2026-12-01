@@ -54,7 +54,10 @@ jobs:
           if ($spec -notmatch 'local_music_moon\.ico') {
               throw 'The separate shortcut icon is not bundled into the application package.'
           }
-          Write-Host 'Installer defaults and cache-busting shortcut icon verified.'
+          if ($source -notmatch 'File\.Copy\(packagedShortcutIcon,\s*installedShortcutIcon,\s*overwrite:\s*true\)') {
+              throw 'Installer does not copy the packaged moon ICO to the installation root for shortcut resolution.'
+          }
+          Write-Host 'Installer defaults, cache-busting shortcut icon, and installation-root copy verified.'
 
       - name: Set up Python
         uses: actions/setup-python@v5
