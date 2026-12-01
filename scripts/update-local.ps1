@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$ProjectRoot = 'D:\YandexMusicLocal',
-    [string]$Branch = 'fix/incremental-library-scan'
+    [string]$Branch = 'feature/autoplay-favorite-and-branding'
 )
 
 $ErrorActionPreference = 'Stop'

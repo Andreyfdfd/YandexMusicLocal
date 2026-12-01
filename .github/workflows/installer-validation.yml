@@ -8,6 +8,7 @@ on:
       - fix/ambient-wave-always-active
       - feature/clickable-artist-album-navigation
       - feature/playback-resume-state
+      - feature/autoplay-favorite-and-branding
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
@@ -16,6 +17,7 @@ on:
       - feature/now-playing-and-favorites
       - feature/clickable-artist-album-navigation
       - fix/player-bar-initialization-order
+      - feature/autoplay-favorite-and-branding
   workflow_dispatch:
 
 permissions:
@@ -45,7 +47,10 @@ jobs:
           if ($source -notmatch '_launchAfterInstall\s*=\s*NewCheckBox\([^,]+,\s*true\)') {
               throw 'Launch after installation is not enabled by default.'
           }
-          Write-Host 'Installer defaults verified: desktop ON, Start Menu OFF, launch ON.'
+          if ($source -notmatch 'link\.IconLocation' -or $source -notmatch 'local_music\.ico') {
+              throw 'Desktop/start-menu shortcut icon does not explicitly use the packaged Local Music icon.'
+          }
+          Write-Host 'Installer defaults and explicit packaged shortcut icon verified.'
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -60,6 +65,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install --upgrade pyinstaller
+
+      - name: Generate app icon from repository image.png
+        shell: pwsh
+        run: python prepare_exact_icon.py
 
       - name: Build application package
         shell: pwsh
