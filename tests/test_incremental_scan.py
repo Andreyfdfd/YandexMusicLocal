@@ -97,6 +97,50 @@ class IncrementalScannerTests(unittest.TestCase):
             self.assertEqual(decoded.format, "JPEG")
             self.assertEqual(decoded.size, (24, 24))
 
+    def test_parse_album_artist_tags_for_mp3_m4a_and_easy_tags(self):
+        class Frame:
+            def __init__(self, value):
+                self.text = [value]
+
+        info = type("Info", (), {"length": 2.5})()
+        mp3_path = self.music / "tags.mp3"
+        mp3_path.write_bytes(b"fixture")
+        mp3_audio = type("Audio", (), {
+            "info": info,
+            "tags": {
+                "TPE1": Frame("Track Artist"),
+                "TPE2": Frame("Album Artist"),
+                "TALB": Frame("Compilation"),
+                "TIT2": Frame("Song"),
+            },
+        })()
+        with mock.patch.object(main, "MP3", return_value=mp3_audio):
+            mp3_meta = main.ScanTask.parse_media(mp3_path)
+        self.assertEqual(mp3_meta["artist"], "Album Artist")
+        self.assertEqual(mp3_meta["track_artist"], "Track Artist")
+
+        m4a_path = self.music / "tags.m4a"
+        m4a_path.write_bytes(b"fixture")
+        m4a_audio = type("Audio", (), {
+            "info": info,
+            "tags": {"©ART": ["Track Artist"], "aART": ["Album Artist"], "©alb": ["Compilation"], "©nam": ["Song"]},
+        })()
+        with mock.patch.object(main, "MP4", return_value=m4a_audio):
+            m4a_meta = main.ScanTask.parse_media(m4a_path)
+        self.assertEqual(m4a_meta["artist"], "Album Artist")
+        self.assertEqual(m4a_meta["track_artist"], "Track Artist")
+
+        flac_path = self.music / "tags.flac"
+        flac_path.write_bytes(b"fixture")
+        easy_audio = type("Audio", (), {
+            "info": info,
+            "tags": {"artist": ["Track Artist"], "albumartist": ["Album Artist"], "album": ["Compilation"], "title": ["Song"]},
+        })()
+        with mock.patch.object(main, "MutagenFile", return_value=easy_audio):
+            flac_meta = main.ScanTask.parse_media(flac_path)
+        self.assertEqual(flac_meta["artist"], "Album Artist")
+        self.assertEqual(flac_meta["track_artist"], "Track Artist")
+
     def test_compilation_tracks_group_by_album_artist_and_keep_track_artists(self):
         first = self.make_track(self.music, "Artist One.mp3")
         second = self.make_track(self.music, "Artist Two.mp3")
