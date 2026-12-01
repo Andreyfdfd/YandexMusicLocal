@@ -65,6 +65,51 @@ class InteractionDesignTests(unittest.TestCase):
         self.assertIn("padding: 0px", card.subtitle.styleSheet())
         self.assertIn("border: none", card.subtitle.styleSheet())
 
+    def test_home_page_shows_helpful_empty_album_state(self):
+        page = main.HomePage()
+
+        page._albums_loaded(page._query_generation, [], "")
+
+        self.assertEqual(page.count.text(), "0 альбомов")
+        self.assertFalse(page.empty.isHidden())
+        self.assertTrue(page.scroll.isHidden())
+        self.assertIn("Альбомов пока нет", page.empty.text())
+
+    def test_home_page_shows_visible_error_when_album_query_fails(self):
+        page = main.HomePage()
+
+        page._albums_loaded(page._query_generation, [], "database is locked")
+
+        self.assertEqual(page.count.text(), "Не удалось загрузить библиотеку")
+        self.assertFalse(page.empty.isHidden())
+        self.assertTrue(page.scroll.isHidden())
+        self.assertIn("Не удалось загрузить альбомы", page.empty.text())
+        self.assertEqual(page.count.toolTip(), "database is locked")
+
+    def test_home_page_keeps_cached_albums_when_refresh_fails(self):
+        page = main.HomePage()
+        page._render_albums(
+            [
+                {
+                    "id": 7,
+                    "album": "Тестовый альбом",
+                    "artist": "Тестовый исполнитель",
+                    "year": 2024,
+                    "track_count": 12,
+                }
+            ]
+        )
+        cached_card = page.cards[0]
+
+        page._albums_loaded(page._query_generation, [], "temporary database error")
+
+        self.assertEqual(len(page.cards), 1)
+        self.assertIs(page.cards[0], cached_card)
+        self.assertFalse(page.scroll.isHidden())
+        self.assertTrue(page.empty.isHidden())
+        self.assertIn("предыдущая версия", page.count.text())
+        self.assertEqual(page.count.toolTip(), "temporary database error")
+
     def test_clickable_text_activates_with_enter(self):
         label = main.ClickableElidedLabel("Исполнитель")
         calls = []
