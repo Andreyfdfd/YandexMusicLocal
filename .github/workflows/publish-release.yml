@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/windows-installer-release
+      - feature/player-bar-polish
   workflow_dispatch:
 
 permissions:
@@ -118,8 +119,17 @@ jobs:
 
           $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  LocalMusic-Package.zip" | Set-Content -LiteralPath 'release\LocalMusic-Package.sha256' -Encoding ASCII
+          if ("${{ github.ref }}" -eq 'refs/heads/main') {
+              $packageChannel = 'stable'
+              $setupName = 'Setup.exe'
+          } else {
+              $packageChannel = 'preview'
+              $setupName = 'LocalMusic-Preview-Setup.exe'
+          }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Prepared Local Music $version package ($((Get-Item $package).Length) bytes)."
+          "package_channel=$packageChannel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "setup_name=$setupName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Prepared Local Music $version package ($packageChannel; $((Get-Item $package).Length) bytes)."
 
       - name: Set up .NET 10
         uses: actions/setup-dotnet@v4
@@ -130,23 +140,27 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ steps.version.outputs.version }}"
+          $channel = "${{ steps.version.outputs.package_channel }}"
+          $setupName = "${{ steps.version.outputs.setup_name }}"
           $package = Join-Path $PWD 'release\LocalMusic-Package.zip'
-          dotnet publish installer\LocalMusicSetup.csproj --configuration Release --runtime win-x64 --self-contained true "-p:PackageZip=$package" "-p:Version=$version" -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false --output release\setup-output
-          if ($LASTEXITCODE -ne 0) { throw 'Could not publish Setup.exe.' }
+          dotnet publish installer\LocalMusicSetup.csproj --configuration Release --runtime win-x64 --self-contained true "-p:PackageZip=$package" "-p:Version=$version" "-p:PackageChannel=$channel" -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false --output release\setup-output
+          if ($LASTEXITCODE -ne 0) { throw 'Could not publish Local Music Setup.exe.' }
 
           $setup = Join-Path $PWD 'release\setup-output\Setup.exe'
           if (-not (Test-Path -LiteralPath $setup)) {
               throw 'The self-contained Setup.exe was not produced.'
           }
-          Copy-Item -LiteralPath $setup -Destination 'release\Setup.exe' -Force
-          & (Resolve-Path 'release\Setup.exe').Path --self-test
+          $destination = Join-Path $PWD ("release\" + $setupName)
+          Copy-Item -LiteralPath $setup -Destination $destination -Force
+          & (Resolve-Path -LiteralPath $destination).Path --self-test
           if ($LASTEXITCODE -ne 0) { throw 'Setup.exe embedded-payload self-test failed.' }
-          Write-Host "Setup.exe self-test passed for Local Music $version."
+          Write-Host "$setupName self-test passed for Local Music $version ($channel)."
 
       - name: Smoke-test installer windows
         shell: pwsh
         run: |
-          $setup = (Resolve-Path 'release\\Setup.exe').Path
+          $setupName = "${{ steps.version.outputs.setup_name }}"
+          $setup = (Resolve-Path -LiteralPath (Join-Path 'release' $setupName)).Path
           $setupProcess = Start-Process -FilePath $setup -WorkingDirectory (Split-Path $setup) -PassThru
           try {
               Start-Sleep -Seconds 5
@@ -190,7 +204,7 @@ jobs:
         with:
           name: Local-Music-Installer-Preview
           path: |
-            release/Setup.exe
+            release/${{ steps.version.outputs.setup_name }}
             release/LocalMusic-Package.zip
             release/LocalMusic-Package.sha256
           if-no-files-found: error
