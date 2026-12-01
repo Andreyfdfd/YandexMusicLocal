@@ -78,11 +78,17 @@ class EmbeddedArtworkTests(unittest.TestCase):
         original_cache = main.COVER_CACHE_DIR
         with tempfile.TemporaryDirectory() as temp:
             main.COVER_CACHE_DIR = Path(temp)
-            saved = main.save_cover_bytes(image_bytes())
+            original = image_bytes()
+            saved = main.save_cover_bytes(original)
             self.assertTrue(saved)
             with Image.open(saved) as decoded:
                 self.assertEqual(decoded.format, "JPEG")
                 self.assertEqual(decoded.size, (32, 32))
+            Path(saved).write_bytes(b"corrupted cached image")
+            repaired = main.save_cover_bytes(original)
+            self.assertEqual(repaired, saved)
+            with Image.open(repaired) as decoded:
+                self.assertEqual(decoded.format, "JPEG")
         main.COVER_CACHE_DIR = original_cache
 
     def test_track_resolver_reads_embedded_art_and_caches_reference(self):
