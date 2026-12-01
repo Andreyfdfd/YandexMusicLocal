@@ -9,6 +9,10 @@ from io import BytesIO
 
 from PIL import Image
 
+# Make the repository root importable when invoked as scripts/diagnose-artwork.py.
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import main
 
 
