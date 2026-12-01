@@ -2525,9 +2525,25 @@ class Sidebar(QFrame):
 
         logo_row = QHBoxLayout()
         logo_row.setContentsMargins(5, 0, 0, 0)
-        logo = QLabel("✦")
+        logo = QLabel()
         logo.setObjectName("LogoMark")
-        logo.setFixedWidth(34)
+        logo.setFixedSize(34, 34)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo_candidates = [
+            Path(__file__).resolve().parent / "assets" / "local_music_moon.png",
+            Path(sys.executable).resolve().parent / "assets" / "local_music_moon.png",
+        ]
+        logo_source = next((p for p in logo_candidates if p.is_file()), None)
+        if logo_source is not None:
+            logo_pixmap = QPixmap(str(logo_source))
+            if not logo_pixmap.isNull():
+                logo.setPixmap(logo_pixmap.scaled(
+                    30, 30,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                ))
+        else:
+            logo.setText("☾")
         logo_row.addWidget(logo)
         logo_text = QLabel("LOCAL MUSIC")
         logo_text.setObjectName("LogoText")
