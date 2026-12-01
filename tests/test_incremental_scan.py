@@ -345,6 +345,12 @@ class IncrementalScannerTests(unittest.TestCase):
         self.assertTrue(
             {"relative_path", "duration_ms", "file_size", "mtime", "favorite", "track_artist"} <= columns
         )
+        conn = sqlite3.connect(main.DB_PATH)
+        try:
+            session_columns = {row[1] for row in conn.execute("PRAGMA table_info(listening_sessions)")}
+        finally:
+            conn.close()
+        self.assertIn("album_artist", session_columns)
         self.assertIn("idx_tracks_duration", indexes)
         self.assertIn("idx_tracks_relative_path", indexes)
 
