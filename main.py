@@ -487,6 +487,7 @@ def ensure_database_schema() -> None:
         conn.executescript(SCHEMA_SQL)
         track_cols = {row[1] for row in conn.execute("PRAGMA table_info(tracks)")}
         album_cols = {row[1] for row in conn.execute("PRAGMA table_info(albums)")}
+        session_cols = {row[1] for row in conn.execute("PRAGMA table_info(listening_sessions)")}
 
         additions_tracks = {
             "relative_path": "TEXT DEFAULT NULL",
@@ -497,6 +498,7 @@ def ensure_database_schema() -> None:
             "track_artist": "TEXT DEFAULT NULL",
         }
         additions_albums = {"cover_path": "TEXT DEFAULT NULL"}
+        additions_sessions = {"album_artist": "TEXT DEFAULT NULL"}
 
         for column, definition in additions_tracks.items():
             if column not in track_cols:
@@ -504,6 +506,9 @@ def ensure_database_schema() -> None:
         for column, definition in additions_albums.items():
             if column not in album_cols:
                 conn.execute(f"ALTER TABLE albums ADD COLUMN {column} {definition}")
+        for column, definition in additions_sessions.items():
+            if column not in session_cols:
+                conn.execute(f"ALTER TABLE listening_sessions ADD COLUMN {column} {definition}")
 
         # Indexes must be created only after ALTER TABLE has added newer columns.
         # The previous ordering failed on databases created by older player builds.
