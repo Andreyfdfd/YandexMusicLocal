@@ -4485,6 +4485,9 @@ class MainWindow(QMainWindow):
     def _post_start(self) -> None:
         create_desktop_shortcut_async()
         self._validate_music_folder()
+        # Warm up libVLC asynchronously after the window is visible. This avoids
+        # making the first user's Play action wait for the cold native startup.
+        self._request_vlc_initialization()
 
     # ------------------------------------------------------------------ folder
     def _validate_music_folder(self) -> None:
@@ -4877,6 +4880,10 @@ class MainWindow(QMainWindow):
         return False
 
     def _request_vlc_initialization(self) -> None:
+        if self._vlc_init_pending or self._vlc_init_completed:
+            return
+        self._vlc_init_started_at = time.perf_counter()
+
         if self._vlc_init_pending:
             self.statusBar().showMessage("Подготавливаю аудиодвижок…", 0)
             return
@@ -4900,6 +4907,12 @@ class MainWindow(QMainWindow):
             return
         self.vlc_instance = instance
         self._vlc_init_completed = True
+        init_ms = (
+            (time.perf_counter() - self._vlc_init_started_at) * 1000
+            if getattr(self, "_vlc_init_started_at", None) is not None
+            else 0.0
+        )
+        self._log_playback_timing("vlc_engine_initialization", init_ms)
         self.statusBar().showMessage("Аудиодвижок готов.", 2500)
         self._start_current_after_vlc_ready()
 
