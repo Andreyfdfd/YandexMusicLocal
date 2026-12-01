@@ -1000,15 +1000,70 @@ def find_folder_cover_bytes(folder: Path) -> Optional[bytes]:
         return None
 
 
+def _artwork_log(message: str) -> None:
+    """Best-effort local diagnostics for artwork extraction/display failures."""
+    try:
+        log_path = APP_DIR / "artwork.log"
+        with open(log_path, "a", encoding="utf-8") as log:
+            log.write(f"{datetime.now().isoformat(timespec='seconds')} | {message}\\n")
+    except OSError:
+        pass
+
+
+def _picture_payload(value) -> Optional[bytes]:
+    """Accept Mutagen picture objects, APIC frames, and raw bytes."""
+    if value is None:
+        return None
+    data = getattr(value, "data", None)
+    if data is not None:
+        try:
+            payload = bytes(data)
+            return payload if payload else None
+        except (TypeError, ValueError):
+            return None
+    try:
+        payload = bytes(value)
+        return payload if payload else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _front_cover_first(pictures) -> Optional[bytes]:
+    if not pictures:
+        return None
+    items = list(pictures)
+    front = [item for item in items if getattr(item, "type", None) == 3]
+    for item in front + items:
+        payload = _picture_payload(item)
+        if payload:
+            return payload
+    return None
+
+
+def _decode_tag_picture(value) -> Optional[bytes]:
+    if value is None:
+        return None
+    try:
+        raw = value.encode("ascii") if isinstance(value, str) else bytes(value)
+        decoded = base64.b64decode(raw, validate=False)
+        return decoded or None
+    except Exception:
+        return None
+
+
 def extract_embedded_cover(path: str, audio_obj=None) -> Optional[bytes]:
-    """Извлекает обложку по запросу, а не при чтении метаданных каждого трека."""
+    """Read embedded cover art from common Mutagen tag formats.
+
+    Front-cover images are preferred where the format marks picture type.
+    Failures are recorded in the app-local artwork diagnostic log.
+    """
     try:
         extension = Path(path).suffix.lower()
         audio = audio_obj
         if audio is None:
             if extension == ".mp3":
                 audio = MP3(path)
-            elif extension == ".m4a":
+            elif extension in {".m4a", ".mp4"}:
                 audio = MP4(path)
             else:
                 audio = MutagenFile(path, easy=False)
@@ -1016,60 +1071,63 @@ def extract_embedded_cover(path: str, audio_obj=None) -> Optional[bytes]:
         if audio is None:
             return None
 
-        if extension == ".mp3":
-            tags = getattr(audio, "tags", None)
-            if tags:
-                frames = tags.getall("APIC")
-                if frames:
-                    return bytes(frames[0].data)
-
-        elif extension == ".m4a":
-            tags = getattr(audio, "tags", None)
-            if tags:
-                covers = tags.get("covr")
-                if covers:
-                    return bytes(covers[0])
-
-        pictures = getattr(audio, "pictures", None)
-        if pictures:
-            return bytes(pictures[0].data)
-
         tags = getattr(audio, "tags", None)
+
+        # MP4/M4A stores images as MP4Cover objects in the covr tag.
+        if extension in {".m4a", ".mp4"} and tags:
+            covers = tags.get("covr") or []
+            for cover in covers:
+                payload = _picture_payload(cover)
+                if payload:
+                    return payload
+
+        # ID3: prefer front-cover APIC (type 3), not arbitrary attached pictures.
+        if tags is not None and hasattr(tags, "getall"):
+            apic_frames = tags.getall("APIC")
+            payload = _front_cover_first(apic_frames)
+            if payload:
+                return payload
+
+        # FLAC, Ogg FLAC, WavPack, and other Mutagen formats expose pictures.
+        payload = _front_cover_first(getattr(audio, "pictures", None))
+        if payload:
+            return payload
+
         if tags:
-            # ID3-like frames (used by several formats).
-            if hasattr(tags, "getall"):
-                frames = tags.getall("APIC")
-                if frames:
-                    return bytes(frames[0].data)
+            # Vorbis/Opus/FLAC picture blocks, including key-case variants.
+            for key in ("metadata_block_picture", "METADATA_BLOCK_PICTURE"):
+                picture_values = tags.get(key) if hasattr(tags, "get") else None
+                if picture_values:
+                    values = picture_values if isinstance(picture_values, (list, tuple)) else [picture_values]
+                    from mutagen.flac import Picture
 
-            # FLAC/Ogg Vorbis commonly store a base64-encoded FLAC Picture block.
-            picture_values = tags.get("metadata_block_picture") if hasattr(tags, "get") else None
-            if picture_values:
-                values = picture_values if isinstance(picture_values, (list, tuple)) else [picture_values]
-                from mutagen.flac import Picture
+                    for value in values:
+                        encoded_picture = _decode_tag_picture(value)
+                        if not encoded_picture:
+                            continue
+                        try:
+                            picture = Picture(encoded_picture)
+                            payload = _picture_payload(picture)
+                            if payload:
+                                return payload
+                        except Exception:
+                            # Some libraries expose the raw image bytes instead of a FLAC
+                            # Picture block; accept those when they are valid image bytes.
+                            if encoded_picture.startswith((b"\\xff\\xd8", b"\\x89PNG", b"RIFF", b"GIF8")):
+                                return encoded_picture
 
-                for value in values:
-                    try:
-                        encoded = value.encode("ascii") if isinstance(value, str) else bytes(value)
-                        picture = Picture(base64.b64decode(encoded))
-                        if picture.data:
-                            return bytes(picture.data)
-                    except Exception:
-                        continue
-
-            # Some Vorbis files use the simpler COVERART field.
-            cover_values = tags.get("coverart") if hasattr(tags, "get") else None
-            if cover_values:
-                value = cover_values[0] if isinstance(cover_values, (list, tuple)) else cover_values
-                try:
-                    encoded = value.encode("ascii") if isinstance(value, str) else bytes(value)
-                    return base64.b64decode(encoded)
-                except Exception:
-                    pass
-    except Exception:
-        return None
+            # Vorbis-style raw base64 COVERART.
+            for key in ("coverart", "COVERART", "cover_art", "COVER_ART"):
+                cover_values = tags.get(key) if hasattr(tags, "get") else None
+                if cover_values:
+                    values = cover_values if isinstance(cover_values, (list, tuple)) else [cover_values]
+                    for value in values:
+                        payload = _decode_tag_picture(value)
+                        if payload:
+                            return payload
+    except Exception as exc:
+        _artwork_log(f"extract failed | {path} | {type(exc).__name__}: {exc}")
     return None
-
 
 def resolve_track_cover_path(
     audio_path: str,
