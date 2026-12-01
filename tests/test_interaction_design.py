@@ -43,6 +43,28 @@ class InteractionDesignTests(unittest.TestCase):
             with self.subTest(control=type(control).__name__):
                 self.assertEqual(control.focusPolicy(), Qt.FocusPolicy.StrongFocus)
 
+    def test_album_artist_caption_aligns_with_title(self):
+        card = main.AlbumCard(
+            {
+                "id": 7,
+                "album": "Тестовый альбом",
+                "artist": "Тестовый исполнитель",
+                "year": 2024,
+                "track_count": 12,
+            }
+        )
+        expected_alignment = (
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+
+        self.assertTrue(card.subtitle._compact)
+        self.assertEqual(card.title.height(), 20)
+        self.assertEqual(card.subtitle.height(), 20)
+        self.assertEqual(card.title.alignment(), expected_alignment)
+        self.assertEqual(card.subtitle.alignment(), expected_alignment)
+        self.assertIn("padding: 0px", card.subtitle.styleSheet())
+        self.assertIn("border: none", card.subtitle.styleSheet())
+
     def test_clickable_text_activates_with_enter(self):
         label = main.ClickableElidedLabel("Исполнитель")
         calls = []
