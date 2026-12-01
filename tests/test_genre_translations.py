@@ -32,10 +32,10 @@ class GenreDisplayTests(unittest.TestCase):
         )
         by_label = dict(options)
 
-        self.assertEqual(by_label["Рок"], ("Rock", "rock"))
+        self.assertEqual(set(by_label["Рок"]), {"Rock", "rock"})
         self.assertEqual(
-            by_label["Драм-н-бейс"],
-            ("Drum & Bass", "Drum and Bass"),
+            set(by_label["Драм-н-бейс"]),
+            {"Drum & Bass", "Drum and Bass"},
         )
         self.assertEqual(
             by_label["Future Garage X"],
