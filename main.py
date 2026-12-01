@@ -5024,7 +5024,7 @@ class MainWindow(QMainWindow):
         task.signals.progress.connect(self._online_cover_progress)
         task.signals.finished.connect(self._online_cover_finished)
         task.signals.error.connect(self._online_cover_error)
-        QThreadPool.globalInstance().start(task)
+        QThreadPool.globalInstance().start(task, -2)
 
     def _online_cover_progress(self, current: int, total: int, album_label: str) -> None:
         self.statusBar().showMessage(
