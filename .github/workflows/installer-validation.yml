@@ -11,6 +11,7 @@ on:
       - fix/various-artist-covers-and-installer-default
       - fix/album-artist-compilation-metadata
       - feature/now-playing-and-favorites
+      - feature/clickable-artist-album-navigation
   workflow_dispatch:
 
 permissions:
