@@ -4925,7 +4925,7 @@ class MainWindow(QMainWindow):
             with log_path.open("a", encoding="utf-8") as log:
                 log.write(
                     f"{datetime.now().isoformat(timespec='milliseconds')} "
-                    f"{stage}: {elapsed_ms:.1f} ms\\n"
+                    f"{stage}: {elapsed_ms:.1f} ms\n"
                 )
         except Exception:
             pass
@@ -4987,7 +4987,7 @@ class MainWindow(QMainWindow):
         self.settings["shuffle"] = self.shuffle_enabled
         self.settings["repeat_mode"] = self.repeat_mode
         self._settings_timer.start()
-        self._log_playback_timing("post_playback_ui_and_session", (time.perf_counter() - stage) * 1000
+        self._log_playback_timing("post_playback_ui_and_session", (time.perf_counter() - stage) * 1000)
 
     def toggle_play_pause(self) -> None:
         if self.queue_index < 0:
