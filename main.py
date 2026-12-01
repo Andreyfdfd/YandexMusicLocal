@@ -1703,7 +1703,7 @@ class ScanTask(QRunnable):
 
             conn = db_connect()
             existing_rows = conn.execute(
-                "SELECT file_path, file_size, mtime FROM tracks"
+                "SELECT file_path, file_size, mtime, track_artist FROM tracks"
             ).fetchall()
 
             # Если в БД уже есть треки из другой папки, это смена библиотеки:
@@ -1725,6 +1725,7 @@ class ScanTask(QRunnable):
                         "file_path": str(file_path),
                         "file_size": int(file_size or 0),
                         "mtime": float(mtime or 0),
+                        "track_artist": row[3],
                     }
 
             conn.execute("BEGIN")
@@ -1764,10 +1765,7 @@ class ScanTask(QRunnable):
                     and previous["file_size"] == int(stat.st_size)
                     and abs(previous["mtime"] - float(stat.st_mtime)) < 0.001
                     # NULL marks an old index that needs regrouping by Album Artist.
-                    and conn.execute(
-                        "SELECT track_artist FROM tracks WHERE file_path=?",
-                        (previous["file_path"],),
-                    ).fetchone()[0] is not None
+                    and previous.get("track_artist") is not None
                 )
 
                 if unchanged:
