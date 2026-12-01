@@ -2275,14 +2275,6 @@ class Sidebar(QFrame):
         self.btn_search.clicked.connect(self.search_clicked.emit)
         self.btn_folder.clicked.connect(self.folder_clicked.emit)
 
-    _NAV_ICONS = {
-        "home": '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-6h5v6"/>',
-        "albums": '<rect x="4" y="4" width="13" height="13" rx="2.2"/><path d="M8 8h13v13H8z"/>',
-        "history": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
-        "search": '<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/>',
-        "folder": '<path d="M3 7.5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/>',
-    }
-
     def _icon_for(self, icon_key: str, active: bool = False) -> QIcon:
         # Draw icons with Qt primitives rather than SVG so packaged builds do not
         # depend on the optional Qt SVG image plugin.
