@@ -1928,6 +1928,7 @@ class CoverRepairTask(QRunnable):
                 ).fetchall()
 
                 found = None
+                checked_paths = []
                 for old_path, relative in track_rows:
                     if relative:
                         candidate = self.folder / Path(relative)
@@ -1935,26 +1936,35 @@ class CoverRepairTask(QRunnable):
                         candidate = Path(old_path)
                     if not candidate.is_file():
                         continue
+                    checked_paths.append(candidate)
 
                     # Обложка рядом с папкой альбома имеет приоритет.
                     found = find_folder_cover_bytes(candidate.parent)
                     if found is not None:
                         break
 
-                    # Иначе смотрим в несколько первых файлов альбома.
+                    # Обложка может быть только в одном из треков сборника.
+                    # Поэтому проверяем файлы последовательно до первого валидного изображения.
                     found = extract_embedded_cover(str(candidate))
                     if found is not None:
                         break
 
-                if found is not None:
-                    saved = save_cover_bytes(found)
-                    if saved:
-                        conn.execute(
-                            "UPDATE albums SET cover_path=? WHERE id=? "
-                            "AND (cover_path IS NULL OR cover_path='')",
-                            (saved, album_id),
-                        )
-                        repaired += 1
+                saved = save_cover_bytes(found) if found is not None else None
+                if saved:
+                    conn.execute(
+                        "UPDATE albums SET cover_path=? WHERE id=? "
+                        "AND (cover_path IS NULL OR cover_path='')",
+                        (saved, album_id),
+                    )
+                    repaired += 1
+                else:
+                    extensions = sorted({path.suffix.lower() for path in checked_paths})
+                    _artwork_log(
+                        "album repair miss | "
+                        f"id={album_id} | artist={safe_text(str(artist if 'artist' in locals() else ''), '')} | "
+                        f"album_tracks={len(track_rows)} | checked_files={len(checked_paths)} | "
+                        f"formats={','.join(extensions)}"
+                    )
 
                 if index == 1 or index % 30 == 0 or index == total:
                     self.signals.progress.emit(index, total)
