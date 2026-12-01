@@ -1898,9 +1898,17 @@ class OnlineCoverRepairTask(QRunnable):
                 artwork = find_cover_bytes(str(artist or ""), str(album or ""))
                 saved_path = save_cover_bytes(artwork) if artwork else None
                 if saved_path and Path(saved_path).is_file():
-                    conn.execute("UPDATE albums SET cover_path=? WHERE id=?", (saved_path, album_id))
-                    status = "found"
-                    found += 1
+                    cursor = conn.execute(
+                        "UPDATE albums SET cover_path=? WHERE id=? "
+                        "AND (cover_path IS NULL OR cover_path='')",
+                        (saved_path, album_id),
+                    )
+                    if cursor.rowcount:
+                        status = "found"
+                        found += 1
+                    else:
+                        # Local cover repair may finish concurrently; never replace it.
+                        status = "skipped"
                 else:
                     status = "miss"
                     misses += 1
