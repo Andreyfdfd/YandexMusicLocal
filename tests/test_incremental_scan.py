@@ -205,6 +205,39 @@ class IncrementalScannerTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_favorite_tracks_query_returns_only_liked_tracks(self):
+        first = self.make_track(self.music, "liked.mp3")
+        second = self.make_track(self.music, "not-liked.mp3")
+        metadata = {
+            "artist": "Test Artist",
+            "album": "Test Album",
+            "genre": "Test",
+            "year": 2024,
+            "duration_ms": 1000,
+            "_audio": None,
+        }
+
+        def parse(path):
+            result = dict(metadata)
+            result["title"] = path.stem
+            result["track_artist"] = "Track Artist"
+            return result
+
+        with mock.patch.object(main.ScanTask, "parse_media", side_effect=parse), \
+             mock.patch.object(main, "extract_embedded_cover", return_value=None):
+            self.assertEqual(self.run_scan(self.music), (2, 0))
+
+        indexed = main.fetch_all_tracks(self.music)
+        by_name = {track["track_name"]: track for track in indexed}
+        main.set_favorite(by_name["liked"]["id"], True)
+        favorites = main.fetch_favorite_tracks(self.music)
+
+        self.assertEqual([track["track_name"] for track in favorites], ["liked"])
+        self.assertEqual(favorites[0]["track_artist"], "Track Artist")
+        self.assertEqual(favorites[0]["favorite"], True)
+        self.assertTrue(first.exists())
+        self.assertTrue(second.exists())
+
     def test_unchanged_tracks_skip_metadata_parsing(self):
         track = self.make_track(self.music, "one.mp3")
         self.assertEqual(self.run_scan(self.music), (1, 0))
