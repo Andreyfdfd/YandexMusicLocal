@@ -2603,7 +2603,7 @@ class ClickableElidedLabel(ElidedLabel):
 
     def _apply_color(self) -> None:
         focused = self.hasFocus()
-        if self._compact:
+        if getattr(self, "_compact", False):
             background = "rgba(138,118,43,22)" if focused else "transparent"
             self.setStyleSheet(
                 f"color: {self._color}; border: none; border-radius: 5px; padding: 0px; background: {background};"
@@ -2618,7 +2618,7 @@ class ClickableElidedLabel(ElidedLabel):
         )
 
     def _apply_hover(self) -> None:
-        if self._compact:
+        if getattr(self, "_compact", False):
             self.setStyleSheet(
                 f"color: {self._color}; border: none; border-radius: 5px; padding: 0px; background: rgba(255,255,255,8);"
             )
@@ -2632,7 +2632,7 @@ class ClickableElidedLabel(ElidedLabel):
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
-        if self._compact and self.hasFocus():
+        if getattr(self, "_compact", False) and self.hasFocus():
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setBrush(Qt.BrushStyle.NoBrush)
