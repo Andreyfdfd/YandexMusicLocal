@@ -398,7 +398,6 @@ from PyQt6.QtWidgets import (
     QTableWidgetItem,
     QHeaderView,
 )
-from PyQt6.QtCore import QByteArray
 
 from PIL import Image, ImageOps
 
@@ -2285,14 +2284,57 @@ class Sidebar(QFrame):
     }
 
     def _icon_for(self, icon_key: str, active: bool = False) -> QIcon:
-        color = "#ffdf00" if active else "#a9a9b2"
-        svg = (
-            '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
-            'viewBox="0 0 24 24" fill="none" stroke="' + color + '" '
-            'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
-            + self._NAV_ICONS.get(icon_key, "") + '</svg>'
-        )
-        pixmap = QPixmap.fromImage(QImage.fromData(QByteArray(svg.encode("utf-8"))))
+        # Draw icons with Qt primitives rather than SVG so packaged builds do not
+        # depend on the optional Qt SVG image plugin.
+        pixmap = QPixmap(24, 24)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        color = QColor("#ffdf00" if active else "#a9a9b2")
+        painter.setPen(QPen(color, 1.8, Qt.PenStyle.SolidLine,
+                            Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+        if icon_key == "home":
+            path = QPainterPath()
+            path.moveTo(3, 10.5)
+            path.lineTo(12, 3.2)
+            path.lineTo(21, 10.5)
+            path.moveTo(5.5, 9.5)
+            path.lineTo(5.5, 20)
+            path.lineTo(18.5, 20)
+            path.lineTo(18.5, 9.5)
+            path.moveTo(9.5, 20)
+            path.lineTo(9.5, 14)
+            path.lineTo(14.5, 14)
+            path.lineTo(14.5, 20)
+            painter.drawPath(path)
+        elif icon_key == "albums":
+            painter.drawRoundedRect(QRectF(4, 4, 13, 13), 2.2, 2.2)
+            painter.drawRoundedRect(QRectF(8, 8, 13, 13), 2.2, 2.2)
+        elif icon_key == "history":
+            painter.drawEllipse(QRectF(3, 3, 18, 18))
+            painter.drawLine(12, 7, 12, 12)
+            painter.drawLine(12, 12, 15.5, 14)
+        elif icon_key == "search":
+            painter.drawEllipse(QRectF(4, 4, 13.5, 13.5))
+            painter.drawLine(16.5, 16.5, 21, 21)
+        elif icon_key == "folder":
+            path = QPainterPath()
+            path.moveTo(3, 7.5)
+            path.lineTo(3, 18)
+            path.quadTo(3, 20, 5, 20)
+            path.lineTo(19, 20)
+            path.quadTo(21, 20, 21, 18)
+            path.lineTo(21, 9.5)
+            path.quadTo(21, 7.5, 19, 7.5)
+            path.lineTo(12, 7.5)
+            path.lineTo(10, 5.5)
+            path.lineTo(5, 5.5)
+            path.quadTo(3, 5.5, 3, 7.5)
+            painter.drawPath(path)
+            painter.drawLine(3.5, 10, 20.5, 10)
+        painter.end()
         return QIcon(pixmap)
 
     def _make_button(self, icon_key: str, title: str) -> QToolButton:
