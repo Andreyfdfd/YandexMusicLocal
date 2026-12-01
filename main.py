@@ -2650,6 +2650,7 @@ class IconButton(QToolButton):
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.setToolTip(tooltip)
         self.setCheckable(checkable)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFont(QFont("Segoe UI Symbol", 20))
 
 
@@ -2825,6 +2826,7 @@ class Sidebar(QFrame):
         button.setProperty("iconKey", icon_key)
         button.setCheckable(True)
         button.setAutoExclusive(True)
+        button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         button.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         button.setIconSize(QSize(20, 20))
@@ -3172,6 +3174,7 @@ class AlbumCard(QFrame):
         self.album_id = int(album["id"])
         self.setObjectName("AlbumCard")
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedSize(ALBUM_CARD_WIDTH, ALBUM_CARD_HEIGHT)
 
@@ -3190,6 +3193,14 @@ class AlbumCard(QFrame):
         self.play_button = IconButton("▶", 52, "Играть альбом", parent=cover_wrap)
         self.play_button.setObjectName("AlbumPlayButton")
         self.play_button.setVisible(False)
+        self._play_target_visible = False
+        self._play_opacity = QGraphicsOpacityEffect(self.play_button)
+        self._play_opacity.setOpacity(0.0)
+        self.play_button.setGraphicsEffect(self._play_opacity)
+        self._play_animation = QPropertyAnimation(self._play_opacity, b"opacity", self)
+        self._play_animation.setDuration(140)
+        self._play_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._play_animation.finished.connect(self._finish_play_visibility)
         self.play_button.move(ALBUM_COVER_SIZE - 60, ALBUM_COVER_SIZE - 60)
         self.play_button.clicked.connect(lambda: self.play_requested.emit(self.album_id))
         root.addWidget(cover_wrap, alignment=Qt.AlignmentFlag.AlignHCenter)
@@ -3232,12 +3243,48 @@ class AlbumCard(QFrame):
             self.cover.load(path)
 
     def set_play_visible(self, visible: bool) -> None:
-        self.play_button.setVisible(bool(visible))
+        visible = bool(visible)
+        self._play_target_visible = visible
+        current_opacity = self._play_opacity.opacity()
+        self._play_animation.stop()
+
+        if visible:
+            if not self.play_button.isVisible():
+                self.play_button.setVisible(True)
+            if current_opacity >= 0.999:
+                return
+            self._play_animation.setStartValue(current_opacity)
+            self._play_animation.setEndValue(1.0)
+        else:
+            if not self.play_button.isVisible():
+                return
+            if current_opacity <= 0.001:
+                self.play_button.setVisible(False)
+                return
+            self._play_animation.setStartValue(current_opacity)
+            self._play_animation.setEndValue(0.0)
+
+        self._play_animation.start()
+
+    def _finish_play_visibility(self) -> None:
+        if not self._play_target_visible and self._play_opacity.opacity() <= 0.01:
+            self.play_button.setVisible(False)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit(self.album_id)
         super().mousePressEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (
+            Qt.Key.Key_Return,
+            Qt.Key.Key_Enter,
+            Qt.Key.Key_Space,
+        ):
+            self.clicked.emit(self.album_id)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def enterEvent(self, event) -> None:
         self.play_button.setVisible(True)
@@ -4312,7 +4359,7 @@ class TransportButton(QToolButton):
         self.setObjectName("PlayerTransportButton")
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.setToolTip(tooltip)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
     def paintEvent(self, event) -> None:
         # Let Qt paint the circular hover/pressed surface using the stylesheet.
@@ -4360,7 +4407,7 @@ class PlayerModeButton(QToolButton):
         self.setFixedSize(40, 40)
         self.setObjectName("ShuffleButton" if mode == "shuffle" else "RepeatButton")
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCheckable(mode == "shuffle")
         self.setToolTip(
             "Случайный порядок" if mode == "shuffle" else "Повтор: выключен"
@@ -4477,7 +4524,7 @@ class PlayerPlayButton(QToolButton):
         self.setFixedSize(54, 54)
         self.setObjectName("PlayerPlayButton")
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setToolTip("Воспроизведение / пауза")
 
     def set_playing(self, playing: bool) -> None:
@@ -4515,7 +4562,7 @@ class PlayerFavoriteButton(QToolButton):
         self.setObjectName("PlayerFavoriteButton")
         self.setCheckable(True)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setToolTip("Добавить в избранное")
 
     def paintEvent(self, event) -> None:
@@ -5116,6 +5163,63 @@ class VLCInitTask(QRunnable):
         self.signals.finished.emit(instance, error)
 
 
+class AnimatedStackedWidget(QStackedWidget):
+    """QStackedWidget with a short, low-key fade-in when the visible page changes."""
+
+    FADE_DURATION_MS = 150
+    START_OPACITY = 0.90
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._transition_widget = None
+        self._transition_effect = None
+        self._transition_animation = None
+
+    def setCurrentWidget(self, widget: QWidget) -> None:
+        if widget is self.currentWidget():
+            return
+
+        self._clear_transition()
+        effect = QGraphicsOpacityEffect(widget)
+        effect.setOpacity(self.START_OPACITY)
+        widget.setGraphicsEffect(effect)
+        super().setCurrentWidget(widget)
+
+        animation = QPropertyAnimation(effect, b"opacity", self)
+        animation.setDuration(self.FADE_DURATION_MS)
+        animation.setStartValue(self.START_OPACITY)
+        animation.setEndValue(1.0)
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        animation.finished.connect(self._finish_transition)
+
+        self._transition_widget = widget
+        self._transition_effect = effect
+        self._transition_animation = animation
+        animation.start()
+
+    def _clear_transition(self) -> None:
+        animation = self._transition_animation
+        widget = self._transition_widget
+        effect = self._transition_effect
+        self._transition_animation = None
+        self._transition_widget = None
+        self._transition_effect = None
+
+        if animation is not None:
+            animation.stop()
+            animation.deleteLater()
+
+        if widget is not None:
+            try:
+                if widget.graphicsEffect() is effect:
+                    widget.setGraphicsEffect(None)
+            except RuntimeError:
+                pass
+
+    def _finish_transition(self) -> None:
+        self._clear_transition()
+
+
 class MainWindow(QMainWindow):
     vlc_init_completed = pyqtSignal(object, object)
     def __init__(self):
@@ -5231,7 +5335,7 @@ class MainWindow(QMainWindow):
         self.search_header.submitted.connect(self.search_now)
         content_layout.addWidget(self.search_header)
 
-        self.stack = QStackedWidget()
+        self.stack = AnimatedStackedWidget()
         self.home = HomePage()
         self.home.album_selected.connect(self.show_album)
         self.home.artist_selected.connect(self.search_now)
@@ -6778,6 +6882,62 @@ class MainWindow(QMainWindow):
             #PlayerFavoriteButton:checked {{
                 background: #3a301a;
                 border-color: #65562a;
+            }}
+
+            #SideButton:focus {{
+                border: 1px solid #8a762b;
+            }}
+            #AlbumCard:focus {{
+                border-color: #9a812e;
+            }}
+            #AlbumPlayButton:pressed {{
+                background: {ACCENT_PRESSED};
+            }}
+            #AccentButton:focus {{
+                border: 2px solid #fff0a0;
+            }}
+            #GhostButton:pressed {{
+                background: #403a29;
+                border-color: #77632b;
+                color: white;
+            }}
+            #GhostButton:focus {{
+                border-color: #a18a39;
+            }}
+            #Combo:focus, #QueueCombo:focus {{
+                border-color: #8a762b;
+            }}
+            #IconButton:pressed {{
+                background: #40371e;
+                border-color: #6b5b28;
+            }}
+            QToolButton#TrackFavoriteButton:pressed {{
+                background: #40371e;
+                color: {ACCENT_HOVER};
+            }}
+            QToolButton#PlayerTransportButton:focus,
+            QToolButton#PlayerPlayButton:focus,
+            #ShuffleButton:focus,
+            #RepeatButton:focus,
+            #PlayerFavoriteButton:focus {{
+                border: 1px solid #8a762b;
+            }}
+            #ShuffleButton:pressed, #RepeatButton:pressed,
+            #PlayerFavoriteButton:pressed {{
+                background: #40371e;
+                border-color: #6b5b28;
+            }}
+            #SideButton:disabled, #AccentButton:disabled,
+            #GhostButton:disabled, #AlbumPlayButton:disabled,
+            #IconButton:disabled, #Combo:disabled, #QueueCombo:disabled,
+            QToolButton#TrackFavoriteButton:disabled,
+            QToolButton#PlayerTransportButton:disabled,
+            QToolButton#PlayerPlayButton:disabled,
+            #ShuffleButton:disabled, #RepeatButton:disabled,
+            #PlayerFavoriteButton:disabled {{
+                background: #202024;
+                border-color: #303036;
+                color: #686871;
             }}
             #TinyText {{ color: #b9b9c1; font-size: 11px; font-weight: 650; }}
             #VolumeIcon {{ color: #d0d0d6; font-size: 21px; }}
