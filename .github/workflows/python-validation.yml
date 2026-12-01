@@ -6,6 +6,7 @@ on:
       - main
       - develop
       - feature/sidebar-navigation-polish
+      - fix/embedded-cover-reliability
   pull_request:
     branches:
       - main
