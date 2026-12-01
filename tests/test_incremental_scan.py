@@ -97,6 +97,114 @@ class IncrementalScannerTests(unittest.TestCase):
             self.assertEqual(decoded.format, "JPEG")
             self.assertEqual(decoded.size, (24, 24))
 
+    def test_parse_album_artist_tags_for_mp3_m4a_and_easy_tags(self):
+        class Frame:
+            def __init__(self, value):
+                self.text = [value]
+
+        info = type("Info", (), {"length": 2.5})()
+        mp3_path = self.music / "tags.mp3"
+        mp3_path.write_bytes(b"fixture")
+        mp3_audio = type("Audio", (), {
+            "info": info,
+            "tags": {
+                "TPE1": Frame("Track Artist"),
+                "TPE2": Frame("Album Artist"),
+                "TALB": Frame("Compilation"),
+                "TIT2": Frame("Song"),
+            },
+        })()
+        with mock.patch.object(main, "MP3", return_value=mp3_audio):
+            mp3_meta = main.ScanTask.parse_media(mp3_path)
+        self.assertEqual(mp3_meta["artist"], "Album Artist")
+        self.assertEqual(mp3_meta["track_artist"], "Track Artist")
+
+        m4a_path = self.music / "tags.m4a"
+        m4a_path.write_bytes(b"fixture")
+        m4a_audio = type("Audio", (), {
+            "info": info,
+            "tags": {"©ART": ["Track Artist"], "aART": ["Album Artist"], "©alb": ["Compilation"], "©nam": ["Song"]},
+        })()
+        with mock.patch.object(main, "MP4", return_value=m4a_audio):
+            m4a_meta = main.ScanTask.parse_media(m4a_path)
+        self.assertEqual(m4a_meta["artist"], "Album Artist")
+        self.assertEqual(m4a_meta["track_artist"], "Track Artist")
+
+        flac_path = self.music / "tags.flac"
+        flac_path.write_bytes(b"fixture")
+        easy_audio = type("Audio", (), {
+            "info": info,
+            "tags": {"artist": ["Track Artist"], "albumartist": ["Album Artist"], "album": ["Compilation"], "title": ["Song"]},
+        })()
+        with mock.patch.object(main, "MutagenFile", return_value=easy_audio):
+            flac_meta = main.ScanTask.parse_media(flac_path)
+        self.assertEqual(flac_meta["artist"], "Album Artist")
+        self.assertEqual(flac_meta["track_artist"], "Track Artist")
+
+    def test_compilation_tracks_group_by_album_artist_and_keep_track_artists(self):
+        first = self.make_track(self.music, "Artist One.mp3")
+        second = self.make_track(self.music, "Artist Two.mp3")
+        metadata = {
+            "artist": "Various Artists",
+            "album": "Compilation",
+            "genre": "Pop",
+            "year": 2024,
+            "duration_ms": 1000,
+            "_audio": None,
+        }
+
+        def parse(path):
+            result = dict(metadata)
+            result["title"] = path.stem
+            result["track_artist"] = path.stem.replace(".mp3", "")
+            return result
+
+        with mock.patch.object(main.ScanTask, "parse_media", side_effect=parse), \
+             mock.patch.object(main, "extract_embedded_cover", return_value=None):
+            self.assertEqual(self.run_scan(self.music), (2, 0))
+
+        conn = sqlite3.connect(main.DB_PATH)
+        try:
+            albums = conn.execute("SELECT artist, album_name, COUNT(*) FROM albums JOIN tracks ON tracks.album_id=albums.id GROUP BY albums.id").fetchall()
+            artists = conn.execute("SELECT track_artist FROM tracks ORDER BY track_artist").fetchall()
+        finally:
+            conn.close()
+
+        self.assertEqual(albums, [("Various Artists", "Compilation", 2)])
+        self.assertEqual(artists, [("Artist One",), ("Artist Two",)])
+        indexed_tracks = main.fetch_all_tracks(self.music)
+        sessions = []
+        for indexed_track in indexed_tracks:
+            session = main.start_listening_session(indexed_track)
+            self.assertIsNotNone(session)
+            main.update_listening_session(session, 1000, finished=True)
+            sessions.append(session)
+        album_history = main.fetch_listening_view("Альбомы")
+        self.assertEqual(len(album_history), 1)
+        self.assertEqual(album_history[0]["title"], "Compilation")
+        self.assertEqual(album_history[0]["artist"], "Various Artists")
+        self.assertEqual(album_history[0]["track_count"], 2)
+        self.assertEqual(first.exists(), True)
+        self.assertEqual(second.exists(), True)
+
+        # Older database rows with NULL track_artist trigger a one-time metadata reindex.
+        conn = sqlite3.connect(main.DB_PATH)
+        try:
+            conn.execute("UPDATE tracks SET track_artist=NULL")
+            conn.commit()
+        finally:
+            conn.close()
+        with mock.patch.object(main.ScanTask, "parse_media", side_effect=parse), \
+             mock.patch.object(main, "extract_embedded_cover", return_value=None):
+            self.assertEqual(self.run_scan(self.music), (2, 0))
+
+        conn = sqlite3.connect(main.DB_PATH)
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM albums").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM tracks WHERE track_artist IS NULL").fetchone()[0], 0)
+        finally:
+            conn.close()
+
     def test_unchanged_tracks_skip_metadata_parsing(self):
         track = self.make_track(self.music, "one.mp3")
         self.assertEqual(self.run_scan(self.music), (1, 0))
@@ -247,8 +355,14 @@ class IncrementalScannerTests(unittest.TestCase):
             conn.close()
 
         self.assertTrue(
-            {"relative_path", "duration_ms", "file_size", "mtime", "favorite"} <= columns
+            {"relative_path", "duration_ms", "file_size", "mtime", "favorite", "track_artist"} <= columns
         )
+        conn = sqlite3.connect(main.DB_PATH)
+        try:
+            session_columns = {row[1] for row in conn.execute("PRAGMA table_info(listening_sessions)")}
+        finally:
+            conn.close()
+        self.assertIn("album_artist", session_columns)
         self.assertIn("idx_tracks_duration", indexes)
         self.assertIn("idx_tracks_relative_path", indexes)
 

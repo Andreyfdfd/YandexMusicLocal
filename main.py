@@ -436,6 +436,7 @@ CREATE TABLE IF NOT EXISTS listening_sessions (
     track_key TEXT NOT NULL,
     track_name TEXT NOT NULL,
     artist TEXT NOT NULL,
+    album_artist TEXT DEFAULT NULL,
     album TEXT NOT NULL,
     file_path TEXT NOT NULL DEFAULT '',
     started_at REAL NOT NULL,
@@ -486,6 +487,7 @@ def ensure_database_schema() -> None:
         conn.executescript(SCHEMA_SQL)
         track_cols = {row[1] for row in conn.execute("PRAGMA table_info(tracks)")}
         album_cols = {row[1] for row in conn.execute("PRAGMA table_info(albums)")}
+        session_cols = {row[1] for row in conn.execute("PRAGMA table_info(listening_sessions)")}
 
         additions_tracks = {
             "relative_path": "TEXT DEFAULT NULL",
@@ -493,8 +495,10 @@ def ensure_database_schema() -> None:
             "file_size": "INTEGER DEFAULT 0",
             "mtime": "REAL DEFAULT 0",
             "favorite": "INTEGER DEFAULT 0",
+            "track_artist": "TEXT DEFAULT NULL",
         }
         additions_albums = {"cover_path": "TEXT DEFAULT NULL"}
+        additions_sessions = {"album_artist": "TEXT DEFAULT NULL"}
 
         for column, definition in additions_tracks.items():
             if column not in track_cols:
@@ -502,6 +506,9 @@ def ensure_database_schema() -> None:
         for column, definition in additions_albums.items():
             if column not in album_cols:
                 conn.execute(f"ALTER TABLE albums ADD COLUMN {column} {definition}")
+        for column, definition in additions_sessions.items():
+            if column not in session_cols:
+                conn.execute(f"ALTER TABLE listening_sessions ADD COLUMN {column} {definition}")
 
         # Indexes must be created only after ALTER TABLE has added newer columns.
         # The previous ordering failed on databases created by older player builds.
@@ -600,11 +607,12 @@ def start_listening_session(track: dict) -> Optional[int]:
     try:
         cursor = conn.execute(
             """INSERT INTO listening_sessions
-               (track_key, track_name, artist, album, file_path, started_at, listened_ms, completed)
-               VALUES (?, ?, ?, ?, ?, ?, 0, 0)""",
+               (track_key, track_name, artist, album_artist, album, file_path, started_at, listened_ms, completed)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)""",
             (
                 file_path,
                 safe_text(track.get("track_name"), "Неизвестный трек"),
+                safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"),
                 safe_text(track.get("artist"), "Неизвестный исполнитель"),
                 safe_text(track.get("album"), "Без названия"),
                 file_path,
@@ -827,10 +835,10 @@ def fetch_listening_view(mode: str, limit: int = 500) -> list[dict]:
 
         if mode == "Альбомы":
             rows = conn.execute(
-                """SELECT album, artist, COUNT(DISTINCT track_key),
+                """SELECT album, COALESCE(album_artist, artist), COUNT(DISTINCT track_key),
                           SUM(listened_ms), MAX(started_at)
                    FROM listening_sessions
-                   GROUP BY artist COLLATE NOCASE, album COLLATE NOCASE
+                   GROUP BY COALESCE(album_artist, artist) COLLATE NOCASE, album COLLATE NOCASE
                    ORDER BY SUM(listened_ms) DESC, album COLLATE NOCASE LIMIT ?""",
                 (int(limit),),
             ).fetchall()
@@ -1543,7 +1551,9 @@ class ScanTask(QRunnable):
     @staticmethod
     def parse_media(path: Path) -> dict:
         result = {
+            # Album artist determines album grouping; track artist remains per-track.
             "artist": "Разные исполнители",
+            "track_artist": "Неизвестный исполнитель",
             "album": path.parent.name or "Синглы",
             "title": path.stem,
             "genre": "Разное",
@@ -1574,7 +1584,9 @@ class ScanTask(QRunnable):
                 tags = audio.tags
                 if tags:
                     if tags.get("TPE1") and tags["TPE1"].text:
-                        result["artist"] = str(tags["TPE1"].text[0]).strip()
+                        result["track_artist"] = str(tags["TPE1"].text[0]).strip()
+                    if tags.get("TPE2") and tags["TPE2"].text:
+                        result["artist"] = str(tags["TPE2"].text[0]).strip()
                     if tags.get("TALB") and tags["TALB"].text:
                         result["album"] = str(tags["TALB"].text[0]).strip()
                     if tags.get("TIT2") and tags["TIT2"].text:
@@ -1595,7 +1607,9 @@ class ScanTask(QRunnable):
                 tags = audio.tags
                 if tags:
                     if tags.get("\xa9ART"):
-                        result["artist"] = str(tags["\xa9ART"][0]).strip()
+                        result["track_artist"] = str(tags["\xa9ART"][0]).strip()
+                    if tags.get("aART"):
+                        result["artist"] = str(tags["aART"][0]).strip()
                     if tags.get("\xa9alb"):
                         result["album"] = str(tags["\xa9alb"][0]).strip()
                     if tags.get("\xa9nam"):
@@ -1618,7 +1632,10 @@ class ScanTask(QRunnable):
                     )
                     tags = getattr(audio, "tags", None) or {}
                     for tag_name, result_name in (
-                        ("artist", "artist"),
+                        ("artist", "track_artist"),
+                        ("albumartist", "artist"),
+                        ("album_artist", "artist"),
+                        ("album artist", "artist"),
                         ("album", "album"),
                         ("title", "title"),
                         ("genre", "genre"),
@@ -1626,7 +1643,11 @@ class ScanTask(QRunnable):
                         values = tags.get(tag_name) if hasattr(tags, "get") else None
                         if values:
                             value = values[0] if isinstance(values, (list, tuple)) else values
-                            result[result_name] = str(value).strip()
+                            text_value = str(value).strip()
+                            if text_value:
+                                if result_name == "artist" and result["artist"] != "Разные исполнители":
+                                    continue
+                                result[result_name] = text_value
                     dates = tags.get("date") if hasattr(tags, "get") else None
                     if dates:
                         raw = dates[0] if isinstance(dates, (list, tuple)) else dates
@@ -1634,6 +1655,11 @@ class ScanTask(QRunnable):
                         if raw[:4].isdigit():
                             result["year"] = int(raw[:4])
 
+            # If no Album Artist tag exists, use the track artist.
+            if result["track_artist"] == "Неизвестный исполнитель":
+                result["track_artist"] = result["artist"]
+            if result["artist"] == "Разные исполнители" and result["track_artist"] != "Неизвестный исполнитель":
+                result["artist"] = result["track_artist"]
             result["_audio"] = audio
         except Exception:
             # Битые/неподдерживаемые теги не должны ронять всё сканирование.
@@ -1677,7 +1703,7 @@ class ScanTask(QRunnable):
 
             conn = db_connect()
             existing_rows = conn.execute(
-                "SELECT file_path, file_size, mtime FROM tracks"
+                "SELECT file_path, file_size, mtime, track_artist FROM tracks"
             ).fetchall()
 
             # Если в БД уже есть треки из другой папки, это смена библиотеки:
@@ -1692,13 +1718,14 @@ class ScanTask(QRunnable):
 
             existing_by_path = {}
             if same_library:
-                for file_path, file_size, mtime in existing_rows:
+                for file_path, file_size, mtime, track_artist in existing_rows:
                     if not file_path:
                         continue
                     existing_by_path[self._path_key(file_path)] = {
                         "file_path": str(file_path),
                         "file_size": int(file_size or 0),
                         "mtime": float(mtime or 0),
+                        "track_artist": track_artist,
                     }
 
             conn.execute("BEGIN")
@@ -1737,6 +1764,8 @@ class ScanTask(QRunnable):
                     previous is not None
                     and previous["file_size"] == int(stat.st_size)
                     and abs(previous["mtime"] - float(stat.st_mtime)) < 0.001
+                    # NULL marks an old index that needs regrouping by Album Artist.
+                    and previous.get("track_artist") is not None
                 )
 
                 if unchanged:
@@ -1828,8 +1857,8 @@ class ScanTask(QRunnable):
                     """
                     INSERT INTO tracks
                     (album_id, track_name, genre, file_path, relative_path,
-                     duration_ms, file_size, mtime, favorite)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+                     duration_ms, file_size, mtime, favorite, track_artist)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                     ON CONFLICT(file_path) DO UPDATE SET
                         album_id=excluded.album_id,
                         track_name=excluded.track_name,
@@ -1837,7 +1866,8 @@ class ScanTask(QRunnable):
                         relative_path=excluded.relative_path,
                         duration_ms=excluded.duration_ms,
                         file_size=excluded.file_size,
-                        mtime=excluded.mtime
+                        mtime=excluded.mtime,
+                        track_artist=excluded.track_artist
                     """,
                     (
                         album_id,
@@ -1848,6 +1878,7 @@ class ScanTask(QRunnable):
                         meta["duration_ms"],
                         int(stat.st_size),
                         float(stat.st_mtime),
+                        meta.get("track_artist") or meta.get("artist") or "Неизвестный исполнитель",
                     ),
                 )
 
@@ -2077,6 +2108,7 @@ def _track_from_row(row) -> dict:
         mtime,
         favorite,
         artist,
+        track_artist,
         album,
         year,
         cover_path,
@@ -2093,6 +2125,7 @@ def _track_from_row(row) -> dict:
         "mtime": float(mtime or 0),
         "favorite": bool(favorite),
         "artist": safe_text(artist, "Неизвестный исполнитель"),
+        "track_artist": safe_text(track_artist, safe_text(artist, "Неизвестный исполнитель")),
         "album": safe_text(album, "Без названия"),
         "year": year,
         "cover_path": cover_path or "",
@@ -2113,6 +2146,7 @@ def _base_track_sql() -> str:
             t.mtime,
             t.favorite,
             a.artist,
+            COALESCE(t.track_artist, a.artist),
             a.album_name,
             a.year,
             a.cover_path,
@@ -2134,7 +2168,7 @@ def fetch_all_tracks(
 ) -> list[dict]:
     order_map = {
         "Название": "t.track_name COLLATE NOCASE, a.artist COLLATE NOCASE",
-        "Исполнитель": "a.artist COLLATE NOCASE, t.track_name COLLATE NOCASE",
+        "Исполнитель": "t.track_artist COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Альбом": "a.album_name COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Жанр": "t.genre COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Год": "a.year IS NULL, a.year, t.track_name COLLATE NOCASE",
@@ -2172,7 +2206,7 @@ def search_tracks(
 ) -> list[dict]:
     order_map = {
         "Название": "t.track_name COLLATE NOCASE",
-        "Исполнитель": "a.artist COLLATE NOCASE, t.track_name COLLATE NOCASE",
+        "Исполнитель": "t.track_artist COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Альбом": "a.album_name COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Жанр": "t.genre COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Год": "a.year IS NULL, a.year, t.track_name COLLATE NOCASE",
@@ -2191,12 +2225,13 @@ def search_tracks(
     if query.strip():
         conditions.append(
             "(CASEFOLD(t.track_name) LIKE CASEFOLD(?) "
+            "OR CASEFOLD(t.track_artist) LIKE CASEFOLD(?) "
             "OR CASEFOLD(a.artist) LIKE CASEFOLD(?) "
             "OR CASEFOLD(a.album_name) LIKE CASEFOLD(?) "
             "OR CASEFOLD(t.genre) LIKE CASEFOLD(?) "
             "OR CASEFOLD(t.file_path) LIKE CASEFOLD(?))"
         )
-        args.extend([pattern] * 5)
+        args.extend([pattern] * 6)
     if genre != "Все жанры":
         conditions.append("t.genre=?")
         args.append(genre)
@@ -2703,7 +2738,7 @@ class TrackRow(QWidget):
         self.title = title
         text_col.addWidget(title)
 
-        artist = ElidedLabel(safe_text(track.get("artist"), "Неизвестный исполнитель"), MUTED)
+        artist = ElidedLabel(safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"), MUTED)
         artist.setFont(QFont("Segoe UI", 9))
         self.artist = artist
         text_col.addWidget(artist)
@@ -3031,7 +3066,7 @@ class NowPlayingHero(QFrame):
             self.cover.reset()
             return
         self.title.setText(safe_text(track.get("track_name"), "Неизвестный трек"))
-        self.artist.setText(safe_text(track.get("artist"), "Неизвестный исполнитель"))
+        self.artist.setText(safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"))
         self.album.setText(f"Альбом: {safe_text(track.get('album'), '—')}")
         self.meta.setText(
             f"Жанр: {safe_text(track.get('genre'), 'Разное')}  •  "
