@@ -97,6 +97,58 @@ class IncrementalScannerTests(unittest.TestCase):
             self.assertEqual(decoded.format, "JPEG")
             self.assertEqual(decoded.size, (24, 24))
 
+    def test_compilation_tracks_group_by_album_artist_and_keep_track_artists(self):
+        first = self.make_track(self.music, "Artist One.mp3")
+        second = self.make_track(self.music, "Artist Two.mp3")
+        metadata = {
+            "artist": "Various Artists",
+            "album": "Compilation",
+            "genre": "Pop",
+            "year": 2024,
+            "duration_ms": 1000,
+            "_audio": None,
+        }
+
+        def parse(path):
+            result = dict(metadata)
+            result["title"] = path.stem
+            result["track_artist"] = path.stem.replace(".mp3", "")
+            return result
+
+        with mock.patch.object(main.ScanTask, "parse_media", side_effect=parse), \
+             mock.patch.object(main, "extract_embedded_cover", return_value=None):
+            self.assertEqual(self.run_scan(self.music), (2, 0))
+
+        conn = sqlite3.connect(main.DB_PATH)
+        try:
+            albums = conn.execute("SELECT artist, album_name, COUNT(*) FROM albums JOIN tracks ON tracks.album_id=albums.id GROUP BY albums.id").fetchall()
+            artists = conn.execute("SELECT track_artist FROM tracks ORDER BY track_artist").fetchall()
+        finally:
+            conn.close()
+
+        self.assertEqual(albums, [("Various Artists", "Compilation", 2)])
+        self.assertEqual(artists, [("Artist One",), ("Artist Two",)])
+        self.assertEqual(first.exists(), True)
+        self.assertEqual(second.exists(), True)
+
+        # Older database rows with NULL track_artist trigger a one-time metadata reindex.
+        conn = sqlite3.connect(main.DB_PATH)
+        try:
+            conn.execute("UPDATE tracks SET track_artist=NULL")
+            conn.commit()
+        finally:
+            conn.close()
+        with mock.patch.object(main.ScanTask, "parse_media", side_effect=parse), \
+             mock.patch.object(main, "extract_embedded_cover", return_value=None):
+            self.assertEqual(self.run_scan(self.music), (2, 0))
+
+        conn = sqlite3.connect(main.DB_PATH)
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM albums").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM tracks WHERE track_artist IS NULL").fetchone()[0], 0)
+        finally:
+            conn.close()
+
     def test_unchanged_tracks_skip_metadata_parsing(self):
         track = self.make_track(self.music, "one.mp3")
         self.assertEqual(self.run_scan(self.music), (1, 0))
