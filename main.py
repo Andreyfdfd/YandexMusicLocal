@@ -2989,13 +2989,13 @@ class TrackRow(QWidget):
 
         self.favorite_button = IconButton(
             "♥" if track.get("favorite") else "♡",
-            34,
+            56,
             "Убрать из избранного" if track.get("favorite") else "Добавить в избранное",
             checkable=True,
         )
         self.favorite_button.setObjectName("TrackFavoriteButton")
         self.favorite_button.setChecked(bool(track.get("favorite")))
-        self.favorite_button.setFont(QFont("Segoe UI Symbol", 18))
+        self.favorite_button.setFont(QFont("Segoe UI Symbol", 32))
         self.favorite_button.clicked.connect(self._toggle_favorite)
         root.addWidget(self.favorite_button)
 
@@ -3444,7 +3444,9 @@ class HomePage(QWidget):
         self.online_covers_button.clicked.connect(self.online_cover_search_requested.emit)
         heading.addWidget(self.online_covers_button)
 
-        shuffle = IconButton("🔀", 40, "Перемешать всю библиотеку")
+        shuffle = PlayerModeButton("shuffle")
+        shuffle.setCheckable(False)
+        shuffle.setToolTip("Перемешать всю библиотеку")
         shuffle.clicked.connect(self.shuffle_all.emit)
         heading.addWidget(shuffle)
 
@@ -3835,7 +3837,9 @@ class LibraryPage(QWidget):
         self.sort.changed.connect(self._sort_changed)
         head.addWidget(self.sort)
 
-        shuffle = IconButton("🔀", 40, "Перемешать результат")
+        shuffle = PlayerModeButton("shuffle")
+        shuffle.setCheckable(False)
+        shuffle.setToolTip("Перемешать результат")
         shuffle.clicked.connect(self.shuffle_all.emit)
         head.addWidget(shuffle)
 
@@ -3853,7 +3857,7 @@ class LibraryPage(QWidget):
             ("", 46),
             ("Название / исполнитель", 0),
             ("Альбом", 0),
-            ("", 34),
+            ("", 56),
             ("Длительность", 64),
         ):
             label = QLabel(text)
@@ -6688,7 +6692,7 @@ class MainWindow(QMainWindow):
             #IconButton:checked {{ background: #332e1b; border-color: #665a2a; color: {ACCENT_HOVER}; }}
             #IconButton[repeatActive="true"] {{ color: {ACCENT}; }}
             #IconButton[repeatOne="true"] {{ background: #2a2926; color: {ACCENT}; }}
-            QToolButton#TrackFavoriteButton {{ color: #777780; border: 0; border-radius: 14px; }}
+            QToolButton#TrackFavoriteButton {{ color: #777780; border: 0; border-radius: 28px; padding: 0; }}
             QToolButton#TrackFavoriteButton:hover {{ background: #29292f; color: #f0c94a; }}
             QToolButton#TrackFavoriteButton:checked {{ color: {ACCENT}; }}
             QToolButton#PlayerTransportButton {{
