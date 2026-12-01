@@ -9,6 +9,7 @@ on:
       - feature/clickable-artist-album-navigation
       - feature/playback-resume-state
       - feature/autoplay-favorite-and-branding
+      - feature/visual-foundation-audit
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
@@ -18,6 +19,7 @@ on:
       - feature/clickable-artist-album-navigation
       - fix/player-bar-initialization-order
       - feature/autoplay-favorite-and-branding
+      - feature/visual-foundation-audit
   workflow_dispatch:
 
 permissions:
