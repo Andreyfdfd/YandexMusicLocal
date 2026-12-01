@@ -2442,6 +2442,39 @@ class ElidedLabel(QLabel):
             self.setToolTip(tooltip)
 
 
+class ClickableElidedLabel(ElidedLabel):
+    clicked = pyqtSignal()
+
+    def __init__(self, text: str = "", color: str = TEXT, parent=None):
+        super().__init__(text, color, parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.setStyleSheet(
+            f"color: {self._color}; border: 1px solid transparent; border-radius: 5px; padding: 2px 4px;"
+        )
+
+    def _apply_color(self) -> None:
+        self.setStyleSheet(
+            f"color: {self._color}; border: 1px solid transparent; border-radius: 5px; padding: 2px 4px;"
+        )
+
+    def enterEvent(self, event) -> None:
+        self.setStyleSheet(
+            f"color: {self._color}; border: 1px solid #494950; border-radius: 5px; padding: 2px 4px; background: rgba(255,255,255,8);"
+        )
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._apply_color()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
+
 class IconButton(QToolButton):
     def __init__(
         self,
@@ -2726,6 +2759,8 @@ class SortBar(QWidget):
 
 class TrackRow(QWidget):
     clicked = pyqtSignal(int)
+    artist_clicked = pyqtSignal(str)
+    album_clicked = pyqtSignal(int, str)
 
     def __init__(self, index: int, track: dict, music_folder: Path, parent=None):
         super().__init__(parent)
@@ -2763,15 +2798,17 @@ class TrackRow(QWidget):
         self.title = title
         text_col.addWidget(title)
 
-        artist = ElidedLabel(safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"), MUTED)
+        artist = ClickableElidedLabel(safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"), MUTED)
         artist.setFont(QFont("Segoe UI", 9))
         self.artist = artist
+        artist.clicked.connect(lambda: self.artist_clicked.emit(self.artist.full_text()))
         text_col.addWidget(artist)
         root.addLayout(text_col, 6)
 
-        self.album = ElidedLabel(safe_text(track.get("album"), "—"), DIM)
+        self.album = ClickableElidedLabel(safe_text(track.get("album"), "—"), DIM)
         self.album.setFont(QFont("Segoe UI", 9))
         self.album.setMinimumWidth(150)
+        self.album.clicked.connect(lambda: self.album_clicked.emit(int(self.track.get("album_id") or 0), self.album.full_text()))
         root.addWidget(self.album, 4)
 
         self.duration = QLabel(format_ms(track.get("duration_ms")))
@@ -2785,8 +2822,6 @@ class TrackRow(QWidget):
             self.num,
             self.cover,
             self.title,
-            self.artist,
-            self.album,
             self.duration,
         ):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -2847,6 +2882,8 @@ class TrackRow(QWidget):
 
 class TrackList(QWidget):
     track_clicked = pyqtSignal(int)
+    artist_clicked = pyqtSignal(str)
+    album_clicked = pyqtSignal(int, str)
 
     def __init__(self, music_folder: Path, parent=None):
         super().__init__(parent)
@@ -2882,6 +2919,8 @@ class TrackList(QWidget):
         for index in range(self.loaded, end):
             row = TrackRow(index, self.tracks[index], self.music_folder, self)
             row.clicked.connect(self.track_clicked.emit)
+            row.artist_clicked.connect(self.artist_clicked.emit)
+            row.album_clicked.connect(self.album_clicked.emit)
             if self.playing_path:
                 row.set_playing(self.tracks[index].get("file_path") == self.playing_path)
             self.container.insertWidget(self.container.count() - 1, row)
@@ -3017,6 +3056,7 @@ class AlbumCard(QFrame):
 
 class NowPlayingHero(QFrame):
     open_album_requested = pyqtSignal()
+    artist_clicked = pyqtSignal(str)
     open_folder_requested = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -3046,12 +3086,14 @@ class NowPlayingHero(QFrame):
         self.title.setWordWrap(True)
         info.addWidget(self.title)
 
-        self.artist = QLabel("—")
+        self.artist = ClickableElidedLabel("—", "#f0f0f3")
         self.artist.setObjectName("HeroArtist")
+        self.artist.clicked.connect(lambda: self.artist_clicked.emit(self.artist.full_text()))
         info.addWidget(self.artist)
 
-        self.album = QLabel("Альбом: —")
+        self.album = ClickableElidedLabel("Альбом: —", "#b1b1b5")
         self.album.setObjectName("HeroMeta")
+        self.album.clicked.connect(self.open_album_requested.emit)
         info.addWidget(self.album)
 
         self.meta = QLabel("Жанр: —  •  Год: —  •  Длительность: —")
@@ -4281,6 +4323,8 @@ class PlayerBarTrackArea(QFrame):
 
 class PlayerBar(QFrame):
     open_now_playing = pyqtSignal()
+    artist_clicked = pyqtSignal(str)
+    album_clicked = pyqtSignal(int, str)
     play_pause = pyqtSignal()
     previous = pyqtSignal()
     next = pyqtSignal()
@@ -4297,6 +4341,7 @@ class PlayerBar(QFrame):
         self.setFixedHeight(BOTTOM_PLAYER_HEIGHT)
         self._seeking = False
         self._queue_block = False
+        self.current_track: dict = {}
 
         root = QHBoxLayout(self)
         root.setContentsMargins(18, 8, 18, 8)
@@ -4315,11 +4360,13 @@ class PlayerBar(QFrame):
         f.setWeight(QFont.Weight.DemiBold)
         self.title.setFont(f)
         info.addWidget(self.title)
-        self.artist = ElidedLabel("—", MUTED)
+        self.artist = ClickableElidedLabel("—", MUTED)
         self.artist.setFont(QFont("Segoe UI", 9))
+        self.artist.clicked.connect(lambda: self.artist_clicked.emit(self.artist.full_text()))
         info.addWidget(self.artist)
-        self.album = ElidedLabel("—", DIM)
+        self.album = ClickableElidedLabel("—", DIM)
         self.album.setFont(QFont("Segoe UI", 8))
+        self.album.clicked.connect(lambda: self.album_clicked.emit(int(self.current_track.get("album_id") or 0), self.album.full_text()))
         info.addWidget(self.album)
         left.addLayout(info)
         left_widget = PlayerBarTrackArea()
@@ -4329,7 +4376,7 @@ class PlayerBar(QFrame):
         left_widget.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         left_widget.setToolTip("Открыть экран текущего трека")
         left_widget.clicked.connect(self.open_now_playing.emit)
-        for clickable_child in (self.cover, self.title, self.artist, self.album):
+        for clickable_child in (self.cover, self.title):
             clickable_child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         root.addWidget(left_widget)
 
@@ -4424,6 +4471,7 @@ class PlayerBar(QFrame):
 
     def set_track(self, track: Optional[dict]) -> None:
         if not track:
+            self.current_track = {}
             self.title.setText("Ничего не играет")
             self.artist.setText("—")
             self.album.setText("—")
@@ -4434,8 +4482,9 @@ class PlayerBar(QFrame):
             self.favorite_btn.setToolTip("Добавить в избранное")
             self.favorite_btn.blockSignals(False)
             return
+        self.current_track = dict(track)
         self.title.setText(safe_text(track.get("track_name"), "Неизвестный трек"))
-        self.artist.setText(safe_text(track.get("artist"), "Неизвестный исполнитель"))
+        self.artist.setText(safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"))
         self.album.setText(safe_text(track.get("album"), "—"))
         self.favorite_btn.blockSignals(True)
         is_favorite = bool(track.get("favorite"))
@@ -4561,6 +4610,7 @@ class FavoritesPage(QWidget):
 
 class NowPlayingPage(QWidget):
     back_requested = pyqtSignal()
+    artist_clicked = pyqtSignal(str)
     play_pause = pyqtSignal()
     previous = pyqtSignal()
     next = pyqtSignal()
@@ -4595,11 +4645,13 @@ class NowPlayingPage(QWidget):
         self.title.setObjectName("PageTitleLarge")
         self.title.setWordWrap(True)
         details.addWidget(self.title)
-        self.artist = QLabel("—")
+        self.artist = ClickableElidedLabel("—", "#f0f0f3")
         self.artist.setObjectName("HeroArtist")
+        self.artist.clicked.connect(lambda: self.artist_clicked.emit(self.artist.full_text()))
         details.addWidget(self.artist)
-        self.album = QLabel("Альбом: —")
+        self.album = ClickableElidedLabel("Альбом: —", "#b1b1b5")
         self.album.setObjectName("HeroMeta")
+        self.album.clicked.connect(self.open_album.emit)
         details.addWidget(self.album)
         self.meta = QLabel("—")
         self.meta.setObjectName("HeroMetaSecondary")
@@ -4954,9 +5006,13 @@ class MainWindow(QMainWindow):
         self.album_page = AlbumPage(self.music_folder)
         self.album_page.back.connect(self.show_albums)
         self.album_page.play_from.connect(self.play_album_index)
+        self.album_page.track_list.artist_clicked.connect(self.search_now)
+        self.album_page.track_list.album_clicked.connect(self._open_album_from_link)
 
         self.library = LibraryPage(self.music_folder)
         self.library.track_clicked.connect(self.play_library_index)
+        self.library.track_list.artist_clicked.connect(self.search_now)
+        self.library.track_list.album_clicked.connect(self._open_album_from_link)
         self.library.play_all.connect(self.play_library_all)
         self.library.shuffle_all.connect(self.shuffle_library)
 
@@ -4964,6 +5020,8 @@ class MainWindow(QMainWindow):
         self.history_page.track_activated.connect(self.play_history_path)
         self.favorites_page = FavoritesPage(self.music_folder)
         self.favorites_page.track_clicked.connect(self.play_favorite_index)
+        self.favorites_page.track_list.artist_clicked.connect(self.search_now)
+        self.favorites_page.track_list.album_clicked.connect(self._open_album_from_link)
         self.favorites_page.play_all.connect(self.play_favorites_all)
         self.favorites_page.shuffle_all.connect(self.shuffle_favorites)
         self.now_playing_page = NowPlayingPage()
@@ -4974,6 +5032,11 @@ class MainWindow(QMainWindow):
         self.now_playing_page.favorite_changed.connect(self._current_favorite_changed)
         self.now_playing_page.seek.connect(self.seek_to)
         self.now_playing_page.open_album.connect(self._open_current_album)
+        self.now_playing_page.artist_clicked.connect(self.search_now)
+        self.home.now.artist_clicked.connect(self.search_now)
+        self.home.now.open_album_requested.connect(self._open_current_album)
+        self.player_bar.artist_clicked.connect(self.search_now)
+        self.player_bar.album_clicked.connect(self._open_album_from_link)
 
         self.stack.addWidget(self.library)
         self.stack.addWidget(self.home)
@@ -5480,6 +5543,12 @@ class MainWindow(QMainWindow):
 
     def home_sort_changed(self, mode: str, reverse: bool) -> None:
         self.home.load_albums(mode, reverse)
+
+    def _open_album_from_link(self, album_id: int, album_name: str = "") -> None:
+        if album_id:
+            self.show_album(album_id)
+        elif album_name:
+            self.search_now(album_name)
 
     def show_album(self, album_id: int) -> None:
         self.album_page.load(album_id)
