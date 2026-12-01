@@ -2307,10 +2307,10 @@ class Sidebar(QFrame):
         elif icon_key == "history":
             painter.drawEllipse(QRectF(3, 3, 18, 18))
             painter.drawLine(12, 7, 12, 12)
-            painter.drawLine(12, 12, 15.5, 14)
+            painter.drawLine(12, 12, 16, 14)
         elif icon_key == "search":
             painter.drawEllipse(QRectF(4, 4, 13.5, 13.5))
-            painter.drawLine(16.5, 16.5, 21, 21)
+            painter.drawLine(16, 16, 21, 21)
         elif icon_key == "folder":
             path = QPainterPath()
             path.moveTo(3, 7.5)
@@ -2325,7 +2325,7 @@ class Sidebar(QFrame):
             path.lineTo(5, 5.5)
             path.quadTo(3, 5.5, 3, 7.5)
             painter.drawPath(path)
-            painter.drawLine(3.5, 10, 20.5, 10)
+            painter.drawLine(3, 10, 21, 10)
         painter.end()
         return QIcon(pixmap)
 
