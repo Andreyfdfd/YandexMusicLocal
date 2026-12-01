@@ -1961,7 +1961,8 @@ class CoverRepairTask(QRunnable):
                     extensions = sorted({path.suffix.lower() for path in checked_paths})
                     _artwork_log(
                         "album repair miss | "
-                        f"id={album_id} | artist={safe_text(str(artist if 'artist' in locals() else ''), '')} | "
+                        f"id={album_id} | artist={safe_text(str(album_artist), '')} | "
+                        f"album={safe_text(str(album_name), '')} | "
                         f"album_tracks={len(track_rows)} | checked_files={len(checked_paths)} | "
                         f"formats={','.join(extensions)}"
                     )
