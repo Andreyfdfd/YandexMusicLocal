@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
+      - fix/album-artist-compilation-metadata
   workflow_dispatch:
 
 permissions:
