@@ -4135,7 +4135,7 @@ class PlayerBar(QFrame):
 
 
 class WaveBackground(QWidget):
-    """Paint the golden base wave with slow, flowing aurora-like ribbons."""
+    """Animate a single golden wave with a slowly travelling light shimmer."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -4143,7 +4143,7 @@ class WaveBackground(QWidget):
         self.setAutoFillBackground(False)
         self._ambient_phase = 0.0
         self._ambient_timer = QTimer(self)
-        self._ambient_timer.setInterval(60)
+        self._ambient_timer.setInterval(80)
         self._ambient_timer.timeout.connect(self._advance_ambient)
 
     def set_ambient_enabled(self, enabled: bool) -> None:
@@ -4154,7 +4154,7 @@ class WaveBackground(QWidget):
             self._ambient_timer.stop()
 
     def _advance_ambient(self) -> None:
-        self._ambient_phase = (self._ambient_phase + 0.014) % (2.0 * math.pi)
+        self._ambient_phase = (self._ambient_phase + 0.010) % (2.0 * math.pi)
         self.update()
 
     @staticmethod
@@ -4265,73 +4265,69 @@ class WaveBackground(QWidget):
 
         if self._ambient_timer.isActive():
             phase = self._ambient_phase
-
-            # Broad ribbons flow across the library page. Their contours move
-            # horizontally like a slow aurora, not outward from a focal point.
-            bands = (
-                {
-                    "base_ratio": 0.55,
-                    "amplitude_ratio": 0.075,
-                    "depth_ratio": 0.19,
-                    "phase": phase,
-                    "cycles": 1.10,
-                    "colors": (
-                        QColor(110, 53, 105, 3),
-                        QColor(181, 112, 43, 13),
-                        QColor(255, 220, 75, 23),
-                        QColor(197, 126, 54, 15),
-                        QColor(126, 57, 110, 4),
-                    ),
-                },
-                {
-                    "base_ratio": 0.64,
-                    "amplitude_ratio": 0.050,
-                    "depth_ratio": 0.13,
-                    "phase": -phase * 0.78 + 1.8,
-                    "cycles": 1.55,
-                    "colors": (
-                        QColor(122, 62, 120, 2),
-                        QColor(190, 131, 46, 9),
-                        QColor(255, 207, 48, 17),
-                        QColor(191, 102, 80, 11),
-                        QColor(121, 51, 104, 3),
-                    ),
-                },
-                {
-                    "base_ratio": 0.47,
-                    "amplitude_ratio": 0.035,
-                    "depth_ratio": 0.095,
-                    "phase": phase * 0.52 + 3.1,
-                    "cycles": 0.82,
-                    "colors": (
-                        QColor(116, 50, 102, 1),
-                        QColor(192, 119, 43, 6),
-                        QColor(255, 222, 90, 12),
-                        QColor(201, 140, 62, 7),
-                        QColor(119, 57, 112, 2),
-                    ),
-                },
+            # One broad wave with a subtle moving light band. The silhouette
+            # stays consistent with the original Local Music gold wave.
+            moving_wave = QPainterPath()
+            shift = math.sin(phase) * width * 0.035
+            moving_wave.moveTo(-shift, height * 0.72)
+            moving_wave.cubicTo(
+                width * 0.18 - shift, height * 0.55,
+                width * 0.36 - shift, height * 0.76,
+                width * 0.54 - shift, height * 0.59,
             )
+            moving_wave.cubicTo(
+                width * 0.73 - shift, height * 0.39,
+                width * 0.83 - shift, height * 0.54,
+                width - shift, height * 0.43,
+            )
+            moving_wave.lineTo(width, height)
+            moving_wave.lineTo(0, height)
+            moving_wave.closeSubpath()
 
-            for band in bands:
-                band_path, gradient = self._wave_band(
-                    float(width),
-                    float(height),
-                    base_ratio=band["base_ratio"],
-                    amplitude_ratio=band["amplitude_ratio"],
-                    depth_ratio=band["depth_ratio"],
-                    phase=band["phase"],
-                    cycles=band["cycles"],
-                    colors=band["colors"],
-                )
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(gradient)
-                painter.drawPath(band_path)
+            painter.save()
+            painter.setClipPath(moving_wave)
+            shimmer_offset = (phase / (2.0 * math.pi)) * width
+            shimmer = QLinearGradient(-width + shimmer_offset, height * 0.42,
+                                     width + shimmer_offset, height)
+            shimmer.setColorAt(0.0, QColor(151, 118, 0, 12))
+            shimmer.setColorAt(0.35, QColor(195, 153, 0, 28))
+            shimmer.setColorAt(0.50, QColor(255, 222, 0, 55))
+            shimmer.setColorAt(0.66, QColor(196, 146, 0, 30))
+            shimmer.setColorAt(1.0, QColor(137, 108, 0, 12))
+            painter.fillRect(self.rect(), shimmer)
+            painter.restore()
 
         painter.end()
 
 
+class VLCInitSignals(QObject):
+    finished = pyqtSignal(object, object)
+
+
+class VLCInitTask(QRunnable):
+    """Create the native VLC instance off the UI thread to avoid first-play freezes."""
+
+    def __init__(self):
+        super().__init__()
+        self.signals = VLCInitSignals()
+        self.setAutoDelete(False)
+
+    def run(self) -> None:
+        instance = None
+        error = None
+        try:
+            if vlc is None:
+                raise RuntimeError(str(VLC_IMPORT_ERROR or "python-vlc unavailable"))
+            instance = vlc.Instance("--no-video", "--quiet")
+            if instance is None:
+                raise RuntimeError("libVLC could not create an instance")
+        except Exception as exc:
+            error = exc
+        self.signals.finished.emit(instance, error)
+
+
 class MainWindow(QMainWindow):
+    vlc_init_completed = pyqtSignal(object, object)
     def __init__(self):
         super().__init__()
         self.setWindowTitle(APP_NAME)
@@ -4349,6 +4345,10 @@ class MainWindow(QMainWindow):
         ensure_database_schema()
         self.vlc_instance = None
         self.player = None
+        self._vlc_init_task = None
+        self._vlc_init_pending = False
+        self._vlc_init_completed = False
+        self.vlc_init_completed.connect(self._on_vlc_init_completed)
         self.current_path = ""
         self._player_media_path = ""
         self.current_track: Optional[dict] = None
@@ -4882,55 +4882,46 @@ class MainWindow(QMainWindow):
     def _ensure_player(self) -> bool:
         if self.player is not None and self.vlc_instance is not None:
             return True
+        if self._vlc_init_completed and self.vlc_instance is not None:
+            try:
+                self.player = self.vlc_instance.media_player_new()
+                if self.player is None:
+                    raise RuntimeError("libVLC failed to create media player")
+                self.player.audio_set_volume(int(self.player_bar.volume_slider.value()))
+                return True
+            except Exception as exc:
+                self.vlc_instance = None
+                self._vlc_init_completed = False
+                QMessageBox.warning(self, "Не удалось запустить аудиодвижок", str(exc))
+                return False
+        return False
 
-        if vlc is None:
-            details = str(VLC_IMPORT_ERROR or "модуль python-vlc не найден")
+    def _request_vlc_initialization(self) -> None:
+        if self._vlc_init_pending:
+            self.statusBar().showMessage("Подготавливаю аудиодвижок…", 0)
+            return
+        self._vlc_init_pending = True
+        self.statusBar().showMessage("Первый запуск аудиодвижка — подготовка в фоне…", 0)
+        task = VLCInitTask()
+        self._vlc_init_task = task
+        task.signals.finished.connect(self.vlc_init_completed)
+        QThreadPool.globalInstance().start(task)
+
+    def _on_vlc_init_completed(self, instance, error) -> None:
+        self._vlc_init_pending = False
+        self._vlc_init_task = None
+        if error is not None or instance is None:
+            self.statusBar().clearMessage()
             QMessageBox.warning(
-                self,
-                "Воспроизведение недоступно",
-                "Не удалось загрузить python-vlc.\n\n"
-                f"{details}\n\n"
-                "Установите зависимости проекта и VLC Media Player, "
-                "либо используйте EXE-сборку с libVLC."
+                self, "Не удалось запустить аудиодвижок",
+                f"{error or 'libVLC did not initialize'}\\n\\n"
+                "Проверь, что рядом с программой есть VLC и папка plugins."
             )
-            return False
-
-        instance = None
-        player = None
-        try:
-            instance = vlc.Instance("--no-video")
-            if instance is None:
-                raise RuntimeError("libVLC не создал экземпляр проигрывателя")
-            player = instance.media_player_new()
-            if player is None:
-                raise RuntimeError("libVLC не создал медиаплеер")
-
-            player.audio_set_volume(int(self.player_bar.volume_slider.value()))
-            self.vlc_instance = instance
-            self.player = player
-            return True
-        except Exception as exc:
-            # Release partially created native resources before allowing a retry.
-            if player is not None:
-                try:
-                    player.release()
-                except Exception:
-                    pass
-            if instance is not None:
-                try:
-                    instance.release()
-                except Exception:
-                    pass
-            self.vlc_instance = None
-            self.player = None
-            QMessageBox.warning(
-                self,
-                "Не удалось запустить аудиодвижок",
-                f"{exc}\n\n"
-                "Проверь, что VLC Media Player установлен или рядом с приложением "
-                "есть папка vlc с libVLC и plugins."
-            )
-            return False
+            return
+        self.vlc_instance = instance
+        self._vlc_init_completed = True
+        self.statusBar().showMessage("Аудиодвижок готов.", 2500)
+        self._start_current_after_vlc_ready()
 
     def _start_current(self) -> None:
         if not (0 <= self.queue_index < len(self.queue)):
@@ -4941,11 +4932,23 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Файл не найден: {path}", 5000)
             self.play_next()
             return
+        if self.player is None and not self._vlc_init_completed:
+            self._request_vlc_initialization()
+            return
+        self._start_current_after_vlc_ready()
 
+    def _start_current_after_vlc_ready(self) -> None:
+        if not (0 <= self.queue_index < len(self.queue)):
+            return
+        track = self.queue[self.queue_index]
+        path = resolve_track_path(track, self.music_folder)
+        if not path or not Path(path).is_file():
+            self.statusBar().showMessage(f"Файл не найден: {path}", 5000)
+            self.play_next()
+            return
         self._finish_listening_session(completed=False)
         if not self._ensure_player():
             return
-
         try:
             self.player.stop()
             media = self.vlc_instance.media_new(path)
@@ -4953,7 +4956,7 @@ class MainWindow(QMainWindow):
             self.player.audio_set_volume(self.player_bar.volume_slider.value())
             result = self.player.play()
             if result == -1:
-                raise RuntimeError("VLC не смог начать воспроизведение")
+                raise RuntimeError("VLC failed to start playback")
             self._player_media_path = path
         except Exception as exc:
             QMessageBox.warning(self, "Ошибка воспроизведения", str(exc))
@@ -4963,7 +4966,6 @@ class MainWindow(QMainWindow):
         self.current_path = path
         self.current_track = track
         self.track_duration = int(track.get("duration_ms") or 0)
-
         self.player_bar.set_track(track)
         self.player_bar.set_playing(True)
         self.player_bar.set_queue(self.queue, self.queue_index)
@@ -4972,7 +4974,6 @@ class MainWindow(QMainWindow):
         self.album_page.track_list.set_playing_path(path)
         self.library.set_playing(path)
         self._begin_listening_session(track)
-
         self.settings["last_track_rel"] = track.get("relative_path", "")
         self.settings["shuffle"] = self.shuffle_enabled
         self.settings["repeat_mode"] = self.repeat_mode
