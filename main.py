@@ -1028,14 +1028,28 @@ def _picture_payload(value) -> Optional[bytes]:
         return None
 
 
+def _valid_picture_payload(payload: Optional[bytes]) -> bool:
+    if not payload:
+        return False
+    try:
+        from io import BytesIO
+        with Image.open(BytesIO(payload)) as image:
+            image.verify()
+        return True
+    except Exception:
+        return False
+
+
 def _front_cover_first(pictures) -> Optional[bytes]:
     if not pictures:
         return None
     items = list(pictures)
     front = [item for item in items if getattr(item, "type", None) == 3]
-    for item in front + items:
+    # Avoid duplicate validation but keep front-cover priority.
+    ordered = front + [item for item in items if item not in front]
+    for item in ordered:
         payload = _picture_payload(item)
-        if payload:
+        if _valid_picture_payload(payload):
             return payload
     return None
 
@@ -1078,7 +1092,7 @@ def extract_embedded_cover(path: str, audio_obj=None) -> Optional[bytes]:
             covers = tags.get("covr") or []
             for cover in covers:
                 payload = _picture_payload(cover)
-                if payload:
+                if _valid_picture_payload(payload):
                     return payload
 
         # ID3: prefer front-cover APIC (type 3), not arbitrary attached pictures.
@@ -1108,12 +1122,12 @@ def extract_embedded_cover(path: str, audio_obj=None) -> Optional[bytes]:
                         try:
                             picture = Picture(encoded_picture)
                             payload = _picture_payload(picture)
-                            if payload:
+                            if _valid_picture_payload(payload):
                                 return payload
                         except Exception:
                             # Some libraries expose the raw image bytes instead of a FLAC
                             # Picture block; accept those when they are valid image bytes.
-                            if encoded_picture.startswith((b"\xff\xd8", b"\x89PNG", b"RIFF", b"GIF8")):
+                            if _valid_picture_payload(encoded_picture):
                                 return encoded_picture
 
             # Vorbis-style raw base64 COVERART.
@@ -1123,7 +1137,7 @@ def extract_embedded_cover(path: str, audio_obj=None) -> Optional[bytes]:
                     values = cover_values if isinstance(cover_values, (list, tuple)) else [cover_values]
                     for value in values:
                         payload = _decode_tag_picture(value)
-                        if payload:
+                        if _valid_picture_payload(payload):
                             return payload
     except Exception as exc:
         _artwork_log(f"extract failed | {path} | {type(exc).__name__}: {exc}")
