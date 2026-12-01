@@ -5229,6 +5229,8 @@ class MainWindow(QMainWindow):
         query = self.search_header.edit.text().strip() if self.sidebar.btn_search.isChecked() else ""
         self.library.refresh(query)
         self.library.set_playing(self.current_path)
+        self.favorites_page.refresh()
+        self.favorites_page.set_playing(self.current_path)
         if current_page is self.album_page and self.album_page.album_id is not None:
             self.album_page.load(self.album_page.album_id)
             self.album_page.track_list.set_playing_path(self.current_path)
@@ -5411,6 +5413,13 @@ class MainWindow(QMainWindow):
 
     def show_now_playing(self) -> None:
         self._now_playing_return_widget = self.stack.currentWidget()
+        self._now_playing_return_button = next(
+            (button for button in (
+                self.sidebar.btn_home, self.sidebar.btn_collection, self.sidebar.btn_history,
+                self.sidebar.btn_search, self.sidebar.btn_favorites
+            ) if button.isChecked()),
+            None
+        )
         self.now_playing_page.set_track(
             self.current_track, self.player_bar.progress.value(),
             self.player_bar.time.text(), self.player_bar.duration.text(),
@@ -5425,13 +5434,7 @@ class MainWindow(QMainWindow):
             self.show_home()
             return
         self.stack.setCurrentWidget(target)
-        nav_buttons = {
-            self.library: self.sidebar.btn_home,
-            self.home: self.sidebar.btn_collection,
-            self.history_page: self.sidebar.btn_history,
-            self.favorites_page: self.sidebar.btn_favorites,
-        }
-        self.sidebar.set_active(nav_buttons.get(target))
+        self.sidebar.set_active(getattr(self, "_now_playing_return_button", None))
 
     def play_favorites_all(self) -> None:
         self._set_queue(fetch_favorite_tracks(self.music_folder), 0, False)
