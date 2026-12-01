@@ -91,6 +91,75 @@ class EmbeddedArtworkTests(unittest.TestCase):
                 self.assertEqual(decoded.format, "JPEG")
         main.COVER_CACHE_DIR = original_cache
 
+    def test_qimage_loader_decodes_saved_artwork(self):
+        original_cache = main.COVER_CACHE_DIR
+        with tempfile.TemporaryDirectory() as temp:
+            main.COVER_CACHE_DIR = Path(temp)
+            saved = main.save_cover_bytes(image_bytes())
+            image = main.load_qimage_from_cover(saved, 48)
+            self.assertIsNotNone(image)
+            self.assertFalse(image.isNull())
+            self.assertEqual(image.width(), 48)
+            self.assertEqual(image.height(), 48)
+        main.COVER_CACHE_DIR = original_cache
+
+    def test_cover_repair_checks_tracks_after_first_twelve(self):
+        original_db = main.DB_PATH
+        original_cache = main.COVER_CACHE_DIR
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            main.DB_PATH = root / "library.db"
+            main.COVER_CACHE_DIR = root / "covers"
+            main.COVER_CACHE_DIR.mkdir()
+            main.ensure_database_schema()
+            conn = main.db_connect()
+            try:
+                conn.execute(
+                    "INSERT INTO albums (artist, album_name, year, cover_path) "
+                    "VALUES (?, ?, ?, NULL)",
+                    ("Artist", "Album", 2024),
+                )
+                album_id = conn.execute("SELECT id FROM albums").fetchone()[0]
+                paths = []
+                for index in range(13):
+                    track = root / f"track-{index:02}.mp3"
+                    track.write_bytes(b"fixture")
+                    paths.append(track)
+                    conn.execute(
+                        "INSERT INTO tracks (album_id, track_name, genre, file_path, relative_path, "
+                        "duration_ms, file_size, mtime, favorite) "
+                        "VALUES (?, ?, ?, ?, ?, 1000, 6, 1.0, 0)",
+                        (album_id, f"Track {index}", "Test", str(track), track.name),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+
+            cover = image_bytes((10, 180, 90))
+            extraction_results = [None] * 12 + [cover]
+            with mock.patch.object(
+                main, "extract_embedded_cover", side_effect=extraction_results
+            ) as extractor:
+                task = main.CoverRepairTask(root)
+                finished = []
+                task.signals.finished.connect(finished.append)
+                task.run()
+                self.assertEqual(extractor.call_count, 13)
+            self.assertEqual(finished, [1])
+
+            conn = main.db_connect()
+            try:
+                cover_path = conn.execute(
+                    "SELECT cover_path FROM albums WHERE id=?", (album_id,)
+                ).fetchone()[0]
+            finally:
+                conn.close()
+            self.assertTrue(cover_path and Path(cover_path).is_file())
+            with Image.open(cover_path) as decoded:
+                self.assertEqual(decoded.format, "JPEG")
+        main.DB_PATH = original_db
+        main.COVER_CACHE_DIR = original_cache
+
     def test_track_resolver_reads_embedded_art_and_caches_reference(self):
         original_cache = main.COVER_CACHE_DIR
         with tempfile.TemporaryDirectory() as temp:
