@@ -6,13 +6,13 @@ on:
       - fix/album-artist-compilation-metadata
       - feature/now-playing-and-favorites
       - fix/ambient-wave-always-active
+      - feature/clickable-artist-album-navigation
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
       - fix/ambient-wave-always-active
       - fix/album-artist-compilation-metadata
       - feature/now-playing-and-favorites
-      - feature/clickable-artist-album-navigation
       - feature/clickable-artist-album-navigation
   workflow_dispatch:
 
