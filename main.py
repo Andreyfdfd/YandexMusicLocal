@@ -1394,7 +1394,7 @@ class CoverTaskRegistry(QObject):
         task_id = id(task)
         self._tasks[task_id] = task
         task.signals.finished.connect(self._release)
-        QThreadPool.globalInstance().start(task)
+        QThreadPool.globalInstance().start(task, -1)
 
     def _release(self, task_id: object) -> None:
         self._tasks.pop(int(task_id), None)
@@ -4945,7 +4945,7 @@ class MainWindow(QMainWindow):
             self._select_first_track()
 
         self._cover_repair_task = self._make_cover_repair_task()
-        QThreadPool.globalInstance().start(self._cover_repair_task)
+        QThreadPool.globalInstance().start(self._cover_repair_task, -2)
 
         summary = f"Библиотека готова: {success:,} треков".replace(",", " ")
         if failed:
@@ -5245,7 +5245,7 @@ class MainWindow(QMainWindow):
         task = VLCInitTask()
         self._vlc_init_task = task
         task.signals.finished.connect(self.vlc_init_completed)
-        QThreadPool.globalInstance().start(task)
+        QThreadPool.globalInstance().start(task, 2)
 
     def _on_vlc_init_completed(self, instance, error) -> None:
         self._vlc_init_pending = False
