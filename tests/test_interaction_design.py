@@ -4,6 +4,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path
+from unittest.mock import patch
 
 from PyQt6.QtWidgets import QApplication, QWidget
 from PyQt6.QtCore import Qt, QEvent
@@ -64,6 +65,45 @@ class InteractionDesignTests(unittest.TestCase):
         self.assertEqual(card.subtitle.alignment(), expected_alignment)
         self.assertIn("padding: 0px", card.subtitle.styleSheet())
         self.assertIn("border: none", card.subtitle.styleSheet())
+
+    def test_library_page_shows_empty_state_when_no_tracks_match(self):
+        page = main.LibraryPage(Path.cwd())
+
+        with patch("main.search_tracks", return_value=[]):
+            page.refresh("не найдено")
+
+        self.assertEqual(page.count.text(), "0 треков")
+        self.assertFalse(page.empty.isHidden())
+        self.assertTrue(page.scroll.isHidden())
+        self.assertIn("Треки не найдены", page.empty.text())
+
+    def test_library_page_keeps_cached_tracks_when_query_fails(self):
+        page = main.LibraryPage(Path.cwd())
+        cached_track = {
+            "id": 1,
+            "track_name": "Тестовый трек",
+            "artist": "Исполнитель",
+            "track_artist": "Исполнитель",
+            "album": "Альбом",
+            "duration_ms": 90000,
+            "favorite": False,
+            "file_path": str(Path.cwd() / "test-track.mp3"),
+            "cover_path": "",
+        }
+
+        with patch("main.search_tracks", return_value=[cached_track]):
+            page.refresh()
+        cached_row = page.track_list.rows[0]
+
+        with patch("main.search_tracks", side_effect=RuntimeError("database unavailable")):
+            page.refresh()
+
+        self.assertEqual(len(page.results), 1)
+        self.assertIs(page.track_list.rows[0], cached_row)
+        self.assertFalse(page.scroll.isHidden())
+        self.assertTrue(page.empty.isHidden())
+        self.assertEqual(page.count.text(), "Не удалось загрузить треки")
+        self.assertEqual(page.count.toolTip(), "database unavailable")
 
     def test_home_page_shows_helpful_empty_album_state(self):
         page = main.HomePage()
