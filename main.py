@@ -5980,10 +5980,16 @@ class MainWindow(QMainWindow):
         self.current_track["favorite"] = bool(value)
         self.favorites_page.refresh()
         self.favorites_page.set_playing(self.current_path)
-        self.now_playing_page.set_favorite(bool(value))
-        self.player_bar.favorite_btn.setToolTip(
-            "Убрать из избранного" if value else "Добавить в избранное"
-        )
+        for favorite_button in (
+            self.now_playing_page.favorite,
+            self.player_bar.favorite_btn,
+        ):
+            favorite_button.blockSignals(True)
+            favorite_button.setChecked(bool(value))
+            favorite_button.setToolTip(
+                "Убрать из избранного" if value else "Добавить в избранное"
+            )
+            favorite_button.blockSignals(False)
 
     # ---------------------------------------------------------------- utility
     def _open_current_folder(self) -> None:
