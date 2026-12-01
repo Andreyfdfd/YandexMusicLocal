@@ -68,6 +68,12 @@ class EmbeddedArtworkTests(unittest.TestCase):
         with mock.patch.object(main, "MutagenFile", return_value=audio):
             self.assertEqual(main.extract_embedded_cover("song.ogg"), cover)
 
+    def test_vorbis_raw_coverart_is_read(self):
+        cover = image_bytes((80, 60, 200))
+        audio = FakeAudio(tags={"coverart": [cover]})
+        with mock.patch.object(main, "MutagenFile", return_value=audio):
+            self.assertEqual(main.extract_embedded_cover("song.ogg"), cover)
+
     def test_save_cover_normalizes_to_valid_jpeg(self):
         original_cache = main.COVER_CACHE_DIR
         with tempfile.TemporaryDirectory() as temp:
