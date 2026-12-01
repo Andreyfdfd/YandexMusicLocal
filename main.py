@@ -1576,7 +1576,9 @@ class ScanTask(QRunnable):
                 tags = audio.tags
                 if tags:
                     if tags.get("TPE1") and tags["TPE1"].text:
-                        result["artist"] = str(tags["TPE1"].text[0]).strip()
+                        result["track_artist"] = str(tags["TPE1"].text[0]).strip()
+                    if tags.get("TPE2") and tags["TPE2"].text:
+                        result["artist"] = str(tags["TPE2"].text[0]).strip()
                     if tags.get("TALB") and tags["TALB"].text:
                         result["album"] = str(tags["TALB"].text[0]).strip()
                     if tags.get("TIT2") and tags["TIT2"].text:
