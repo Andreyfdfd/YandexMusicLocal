@@ -5552,6 +5552,12 @@ class MainWindow(QMainWindow):
         self.library.set_playing(self.current_path)
 
     def search_now(self, query: str) -> None:
+        query = str(query or "").strip()
+        self.search_header._timer.stop()
+        self.search_header.edit.blockSignals(True)
+        if self.search_header.edit.text() != query:
+            self.search_header.edit.setText(query)
+        self.search_header.edit.blockSignals(False)
         self.stack.setCurrentWidget(self.library)
         self.sidebar.set_active(self.sidebar.btn_search)
         self.library.refresh(query)
