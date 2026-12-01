@@ -1005,7 +1005,7 @@ def _artwork_log(message: str) -> None:
     try:
         log_path = APP_DIR / "artwork.log"
         with open(log_path, "a", encoding="utf-8") as log:
-            log.write(f"{datetime.now().isoformat(timespec='seconds')} | {message}\\n")
+            log.write(f"{datetime.now().isoformat(timespec='seconds')} | {message}\n")
     except OSError:
         pass
 
@@ -1113,7 +1113,7 @@ def extract_embedded_cover(path: str, audio_obj=None) -> Optional[bytes]:
                         except Exception:
                             # Some libraries expose the raw image bytes instead of a FLAC
                             # Picture block; accept those when they are valid image bytes.
-                            if encoded_picture.startswith((b"\\xff\\xd8", b"\\x89PNG", b"RIFF", b"GIF8")):
+                            if encoded_picture.startswith((b"\xff\xd8", b"\x89PNG", b"RIFF", b"GIF8")):
                                 return encoded_picture
 
             # Vorbis-style raw base64 COVERART.
@@ -5196,7 +5196,7 @@ class MainWindow(QMainWindow):
             self.statusBar().clearMessage()
             QMessageBox.warning(
                 self, "Не удалось запустить аудиодвижок",
-                f"{error or 'libVLC did not initialize'}\\n\\n"
+                f"{error or 'libVLC did not initialize'}\n\n"
                 "Проверь, что рядом с программой есть VLC и папка plugins."
             )
             return
