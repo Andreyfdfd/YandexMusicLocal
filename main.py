@@ -4955,6 +4955,7 @@ class MainWindow(QMainWindow):
         self._vlc_init_task = None
         self._vlc_init_pending = False
         self._vlc_init_completed = False
+        self._play_after_vlc_init = False
         self.vlc_init_completed.connect(self._on_vlc_init_completed)
         self.current_path = ""
         self._player_media_path = ""
@@ -5738,8 +5739,11 @@ class MainWindow(QMainWindow):
         )
         self._log_playback_timing("vlc_engine_initialization", init_ms)
         self.statusBar().showMessage("Аудиодвижок готов.", 2500)
-        # Startup only warms libVLC. Restored track/position remain selected and paused;
-        # playback begins exclusively after the user presses Play.
+        # Only continue into playback when initialization was requested by an
+        # explicit Play action. Startup never initializes VLC or autoplays.
+        if self._play_after_vlc_init:
+            self._play_after_vlc_init = False
+            self._start_current_after_vlc_ready()
 
     def _start_current(self) -> None:
         if not (0 <= self.queue_index < len(self.queue)):
@@ -5751,6 +5755,7 @@ class MainWindow(QMainWindow):
             self.play_next()
             return
         if self.player is None and not self._vlc_init_completed:
+            self._play_after_vlc_init = True
             self._request_vlc_initialization()
             return
         self._start_current_after_vlc_ready()
