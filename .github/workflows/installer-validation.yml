@@ -9,6 +9,7 @@ on:
       - feature/clickable-artist-album-navigation
       - feature/playback-resume-state
       - feature/autoplay-favorite-and-branding
+      - feature/interface-interactions
       - feature/visual-foundation-audit
   pull_request:
     branches:
@@ -28,6 +29,7 @@ permissions:
 concurrency:
   group: installer-validation-${{ github.ref }}
   cancel-in-progress: true
+      - feature/interface-interactions
 
 jobs:
   installer:
