@@ -5,10 +5,14 @@ on:
     branches:
       - main
       - develop
+      - feature/sidebar-navigation-polish
+      - fix/embedded-cover-reliability
+      - fix/various-artist-covers-and-installer-default
   pull_request:
     branches:
       - main
       - develop
+      - fix/various-artist-covers-and-installer-default
 
 jobs:
   validate:
@@ -31,8 +35,8 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Compile canonical entry point
-        run: python -m py_compile main.py
+      - name: Compile application and artwork diagnostic script
+        run: python -m py_compile main.py scripts/diagnose-artwork.py
 
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
@@ -74,7 +78,17 @@ jobs:
                   throw "Origin parse failed: $origin -> $repoPath"
               }
           }
-          Write-Host 'Updater syntax and origin formats validated.' -ForegroundColor Green
+          $cleanupPath = Join-Path $PWD 'scripts/remove-preview.ps1'
+          if (Test-Path -LiteralPath $cleanupPath) {
+              $cleanupTokens = $null
+              $cleanupErrors = $null
+              $null = [System.Management.Automation.Language.Parser]::ParseFile($cleanupPath, [ref]$cleanupTokens, [ref]$cleanupErrors)
+              if ($cleanupErrors.Count -gt 0) {
+                  $cleanupErrors | ForEach-Object { Write-Host $_.Message -ForegroundColor Red }
+                  throw 'PowerShell syntax validation failed for scripts/remove-preview.ps1'
+              }
+          }
+          Write-Host 'Updater and Preview-cleanup syntax validated.' -ForegroundColor Green
 
       - name: Install PyInstaller
         run: python -m pip install --upgrade pyinstaller
