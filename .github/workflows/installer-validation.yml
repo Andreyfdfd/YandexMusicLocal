@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/album-artist-compilation-metadata
+      - feature/now-playing-and-favorites
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
