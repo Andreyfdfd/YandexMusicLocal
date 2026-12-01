@@ -4135,7 +4135,7 @@ class PlayerBar(QFrame):
 
 
 class WaveBackground(QWidget):
-    """Animate a single golden wave with a slowly travelling light shimmer."""
+    """One organic golden surface with fluid contour and soft moving light."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -4143,7 +4143,7 @@ class WaveBackground(QWidget):
         self.setAutoFillBackground(False)
         self._ambient_phase = 0.0
         self._ambient_timer = QTimer(self)
-        self._ambient_timer.setInterval(80)
+        self._ambient_timer.setInterval(50)
         self._ambient_timer.timeout.connect(self._advance_ambient)
 
     def set_ambient_enabled(self, enabled: bool) -> None:
@@ -4154,75 +4154,50 @@ class WaveBackground(QWidget):
             self._ambient_timer.stop()
 
     def _advance_ambient(self) -> None:
-        self._ambient_phase = (self._ambient_phase + 0.010) % (2.0 * math.pi)
+        # A full cycle is slow and seamless (~52 seconds), independent of
+        # timer jitter. Keep repaint cadence modest for low CPU usage.
+        self._ambient_phase = (self._ambient_phase + 0.006) % (2.0 * math.pi)
         self.update()
 
     @staticmethod
-    def _wave_height(
-        x: float,
-        width: float,
-        base_y: float,
-        amplitude: float,
-        phase: float,
-        cycles: float,
-    ) -> float:
-        position = x / max(1.0, width)
-        main = math.sin(position * 2.0 * math.pi * cycles + phase)
-        secondary = math.sin(position * math.pi * cycles + phase * 0.63 + 0.8)
-        return base_y + amplitude * (main * 0.78 + secondary * 0.22)
+    def _contour_y(x_ratio: float, phase: float, height: float) -> float:
+        # Two low-frequency travelling components create natural, non-uniform
+        # movement without looking like a repeated sine-wave wallpaper.
+        flow = x_ratio * 2.0 * math.pi
+        wave = (
+            0.62 * math.sin(flow * 0.88 - phase)
+            + 0.27 * math.sin(flow * 0.52 + phase * 0.72 + 1.1)
+            + 0.11 * math.sin(flow * 0.31 - phase * 1.18 + 2.0)
+        )
+        return height * (0.66 + 0.105 * wave)
 
-    def _wave_band(
-        self,
-        width: float,
-        height: float,
-        *,
-        base_ratio: float,
-        amplitude_ratio: float,
-        depth_ratio: float,
-        phase: float,
-        cycles: float,
-        colors: tuple[QColor, QColor, QColor, QColor, QColor],
-    ) -> tuple[QPainterPath, QLinearGradient]:
-        base_y = height * base_ratio
-        amplitude = height * amplitude_ratio
-        depth = height * depth_ratio
-        divisions = 6
-        step = width / divisions
-
-        def upper_y(x: float) -> float:
-            return self._wave_height(x, width, base_y, amplitude, phase, cycles)
-
-        def lower_y(x: float) -> float:
-            return (
-                self._wave_height(
-                    x, width, base_y + depth, amplitude * 0.68,
-                    phase + 1.15, cycles * 0.88,
-                )
-            )
-
+    @staticmethod
+    def _make_contour(width: float, height: float, phase: float) -> QPainterPath:
+        # Catmull-Rom interpolation converted to cubic Bezier segments for a
+        # smooth silhouette; only one path is filled, not stacked wave bands.
+        count = 8
+        points = [
+            (width * i / count, WaveBackground._contour_y(i / count, phase, height))
+            for i in range(count + 1)
+        ]
         path = QPainterPath()
-        path.moveTo(0.0, upper_y(0.0))
-
-        for index in range(divisions):
-            x0 = index * step
-            x1 = (index + 1) * step
-            c1 = x0 + step / 3.0
-            c2 = x0 + step * 2.0 / 3.0
-            path.cubicTo(c1, upper_y(c1), c2, upper_y(c2), x1, upper_y(x1))
-
-        path.lineTo(width, lower_y(width))
-        for index in range(divisions - 1, -1, -1):
-            x0 = index * step
-            x1 = (index + 1) * step
-            c1 = x1 - step / 3.0
-            c2 = x1 - step * 2.0 / 3.0
-            path.cubicTo(c1, lower_y(c1), c2, lower_y(c2), x0, lower_y(x0))
+        path.moveTo(points[0][0], points[0][1])
+        for i in range(count):
+            p0 = points[max(0, i - 1)]
+            p1 = points[i]
+            p2 = points[i + 1]
+            p3 = points[min(count, i + 2)]
+            dx = (p2[0] - p0[0]) / 6.0
+            dy = (p2[1] - p0[1]) / 6.0
+            ex = (p3[0] - p1[0]) / 6.0
+            ey = (p3[1] - p1[1]) / 6.0
+            path.cubicTo(p1[0] + dx, p1[1] + dy,
+                         p2[0] - ex, p2[1] - ey,
+                         p2[0], p2[1])
+        path.lineTo(width, height)
+        path.lineTo(0, height)
         path.closeSubpath()
-
-        gradient = QLinearGradient(0.0, base_y, width, base_y + depth)
-        for position, color in zip((0.0, 0.24, 0.50, 0.76, 1.0), colors):
-            gradient.setColorAt(position, color)
-        return path, gradient
+        return path
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -4236,46 +4211,31 @@ class WaveBackground(QWidget):
         base.setColorAt(1.0, QColor("#19191d"))
         painter.fillRect(self.rect(), base)
 
-        # Draw exactly one wave silhouette. While animation is enabled, the
-        # moving contour replaces the static wave rather than layering on it.
-        phase = self._ambient_phase if self._ambient_timer.isActive() else 0.0
-        shift_x = math.sin(phase) * width * 0.025 if self._ambient_timer.isActive() else 0.0
-        shift_y = math.sin(phase * 0.72) * height * 0.012 if self._ambient_timer.isActive() else 0.0
-        wave = QPainterPath()
-        wave.moveTo(-shift_x, height * 0.72 + shift_y)
-        wave.cubicTo(
-            width * 0.18 - shift_x, height * 0.55 + shift_y,
-            width * 0.36 - shift_x, height * 0.76 + shift_y,
-            width * 0.54 - shift_x, height * 0.59 + shift_y,
-        )
-        wave.cubicTo(
-            width * 0.73 - shift_x, height * 0.39 + shift_y,
-            width * 0.83 - shift_x, height * 0.54 + shift_y,
-            width - shift_x, height * 0.43 + shift_y,
-        )
-        wave.lineTo(width, height)
-        wave.lineTo(0, height)
-        wave.closeSubpath()
-
+        active = self._ambient_timer.isActive()
+        phase = self._ambient_phase if active else 0.0
+        contour = self._make_contour(width, height, phase)
         painter.save()
-        painter.setClipPath(wave)
-        if self._ambient_timer.isActive():
-            # A broad, soft travelling light within the single wave.
-            offset = (phase / (2.0 * math.pi)) * width
-            gold = QLinearGradient(-width + offset, height * 0.35,
-                                  width + offset, height)
-            gold.setColorAt(0.0, QColor(151, 118, 0, 10))
-            gold.setColorAt(0.28, QColor(195, 153, 0, 24))
-            gold.setColorAt(0.50, QColor(255, 222, 0, 50))
-            gold.setColorAt(0.72, QColor(196, 146, 0, 27))
-            gold.setColorAt(1.0, QColor(137, 108, 0, 12))
-        else:
-            gold = QLinearGradient(0, height * 0.40, 0, height)
-            gold.setColorAt(0.0, QColor(255, 220, 0, 0))
-            gold.setColorAt(0.30, QColor(214, 181, 0, 24))
-            gold.setColorAt(0.68, QColor(181, 151, 0, 42))
-            gold.setColorAt(1.0, QColor(154, 127, 0, 48))
+        painter.setClipPath(contour)
+
+        # Gentle vertical amber depth, with a wide travelling highlight.
+        gold = QLinearGradient(0, height * 0.42, 0, height)
+        gold.setColorAt(0.0, QColor(255, 220, 0, 2))
+        gold.setColorAt(0.24, QColor(225, 185, 0, 18))
+        gold.setColorAt(0.58, QColor(196, 151, 0, 35))
+        gold.setColorAt(1.0, QColor(155, 119, 0, 45))
         painter.fillRect(self.rect(), gold)
+
+        if active:
+            travel = (phase / (2.0 * math.pi)) * width
+            shimmer = QLinearGradient(-width * 0.85 + travel, height * 0.32,
+                                     width * 0.85 + travel, height * 0.94)
+            shimmer.setColorAt(0.0, QColor(255, 221, 0, 0))
+            shimmer.setColorAt(0.38, QColor(255, 226, 36, 8))
+            shimmer.setColorAt(0.50, QColor(255, 238, 92, 24))
+            shimmer.setColorAt(0.62, QColor(255, 224, 18, 9))
+            shimmer.setColorAt(1.0, QColor(255, 220, 0, 0))
+            painter.fillRect(self.rect(), shimmer)
+
         painter.restore()
         painter.end()
 
