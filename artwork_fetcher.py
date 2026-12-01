@@ -33,10 +33,11 @@ def _artist_credit(result: dict) -> str:
     parts = []
     for item in credits:
         if isinstance(item, dict):
-            parts.append(str(item.get("name") or (item.get("artist") or {}).get("name") or ""))
+            name = str(item.get("name") or (item.get("artist") or {}).get("name") or "")
+            parts.append(name + str(item.get("joinphrase") or " "))
         elif isinstance(item, str):
-            parts.append(item)
-    return " ".join(parts).strip()
+            parts.append(item + " ")
+    return "".join(parts).strip()
 
 
 def match_score(expected_artist: str, expected_album: str, candidate_artist: str, candidate_album: str) -> float:
