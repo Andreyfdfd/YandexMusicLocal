@@ -15,6 +15,7 @@
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DefineConstants Condition="'$(PackageChannel)' == 'preview'">$(DefineConstants);LOCAL_MUSIC_PREVIEW</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

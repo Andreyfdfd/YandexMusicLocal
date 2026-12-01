@@ -64,6 +64,11 @@ if errorlevel 1 goto PIP_ERROR
 if errorlevel 1 goto PIP_ERROR
 
 echo.
+echo [2/5] Генерация ICO из image.png...
+"%PYTHON%" "prepare_exact_icon.py"
+if errorlevel 1 goto BUILD_ERROR
+
+echo.
 echo [2/5] Установка PyInstaller...
 "%PYTHON%" -m pip install --upgrade pyinstaller
 if errorlevel 1 goto PYINSTALLER_ERROR

@@ -19,8 +19,23 @@ internal static class Program
     internal const string InstallMarkerName = "INSTALL_INFO.json";
     internal const string UninstallRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LocalMusic";
 
+#if LOCAL_MUSIC_PREVIEW
+    internal const bool IsPreviewBuild = true;
+    internal const string BuildChannel = "preview";
+#else
+    internal const bool IsPreviewBuild = false;
+    internal const string BuildChannel = "stable";
+#endif
+
     internal static string Version =>
         Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
+
+    internal static string DefaultInstallDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "Local Music");
+
+    internal static string UserDataDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalMusic");
 
     [STAThread]
     private static int Main(string[] args)
@@ -50,13 +65,51 @@ internal static class Program
             RequireEntry(archive, "vlc/libvlc.dll");
             if (!archive.Entries.Any(x => x.FullName.StartsWith("_internal/", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("PyInstaller runtime files are missing from the payload.");
-            Console.WriteLine("Setup self-test passed. Embedded application payload is readable.");
+
+            SelfTestInstallationDetection();
+            Console.WriteLine("Setup self-test passed. Embedded package and install detection are valid.");
             return 0;
         }
         catch (Exception exception)
         {
             Console.Error.WriteLine(exception);
             return 1;
+        }
+    }
+
+    private static void SelfTestInstallationDetection()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "LocalMusic-Setup-SelfTest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string markedInstall = Path.Combine(root, "marked");
+            Directory.CreateDirectory(markedInstall);
+            File.WriteAllText(Path.Combine(markedInstall, "YandexMusicLocal.exe"), "");
+            File.WriteAllText(
+                Path.Combine(markedInstall, InstallMarkerName),
+                JsonSerializer.Serialize(new { Version = "1.2.3" }));
+            if (!IsRecognizedInstallation(markedInstall) || GetInstalledVersion(markedInstall) != "1.2.3")
+                throw new InvalidOperationException("A valid installer-marked Local Music folder was not recognized.");
+
+            string legacyRelease = Path.Combine(root, "legacy-release");
+            Directory.CreateDirectory(legacyRelease);
+            File.WriteAllText(Path.Combine(legacyRelease, "YandexMusicLocal.exe"), "");
+            File.WriteAllText(Path.Combine(legacyRelease, "BUILD_INFO.txt"),
+                "YandexMusicLocal\nBuild kind: release\nEntry point: main.py\n");
+            if (!IsRecognizedInstallation(legacyRelease))
+                throw new InvalidOperationException("A stable build.bat installation was not recognized.");
+
+            string previewBuild = Path.Combine(root, "preview");
+            Directory.CreateDirectory(previewBuild);
+            File.WriteAllText(Path.Combine(previewBuild, "YandexMusicLocal.exe"), "");
+            File.WriteAllText(Path.Combine(previewBuild, "BUILD_INFO.txt"),
+                "YandexMusicLocal\nBuild kind: preview\nEntry point: main.py\n");
+            if (IsRecognizedInstallation(previewBuild))
+                throw new InvalidOperationException("A Preview build was incorrectly recognized as the stable installation.");
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
         }
     }
 
@@ -89,17 +142,30 @@ internal static class Program
         Directory.CreateDirectory(downloadDirectory);
         string zipPath = Path.Combine(downloadDirectory, PackageAssetName);
 
+#if LOCAL_MUSIC_PREVIEW
+        // Preview installers must always install the exact package embedded
+        // during this build. Never replace a feature build with the latest stable release.
+        reportStatus("Подготавливаю встроенную тестовую сборку Local Music…");
+        using (Stream embedded = OpenEmbeddedPackage())
+        using (var output = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            await embedded.CopyToAsync(output);
+        }
+        ValidatePackage(zipPath);
+        reportStatus("Тестовый пакет проверен.");
+        return zipPath;
+#else
         try
         {
-            reportStatus("Проверяю последнюю версию в GitHub Releases…");
+            reportStatus("Проверяю последнюю стабильную версию в GitHub Releases…");
             await DownloadLatestReleaseAsync(zipPath, reportStatus);
             ValidatePackage(zipPath);
-            reportStatus("Последний пакет загружен и проверен.");
+            reportStatus("Стабильный пакет загружен и проверен.");
             return zipPath;
         }
-        catch (Exception exception)
+        catch (Exception releaseError)
         {
-            reportStatus("GitHub Release недоступен напрямую (в том числе из-за приватности репозитория). Использую пакет, встроенный в Setup.exe…");
+            reportStatus("GitHub Release недоступен. Использую стабильный пакет, встроенный в Setup.exe…");
             try
             {
                 using Stream embedded = OpenEmbeddedPackage();
@@ -113,11 +179,12 @@ internal static class Program
             {
                 throw new InvalidOperationException(
                     "Не удалось получить пакет ни из GitHub Release, ни из встроенной копии.\n\n" +
-                    "GitHub: " + exception.Message + "\n\n" +
+                    "GitHub: " + releaseError.Message + "\n\n" +
                     "Встроенный пакет: " + embeddedError.Message,
                     embeddedError);
             }
         }
+#endif
     }
 
     private static async Task DownloadLatestReleaseAsync(string destination, Action<string> reportStatus)
@@ -214,6 +281,172 @@ internal static class Program
         return Process.GetProcessesByName("YandexMusicLocal").Any();
     }
 
+    internal static bool IsRecognizedInstallation(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory))
+            return false;
+        try
+        {
+            string fullPath = Path.GetFullPath(directory);
+            string executable = Path.Combine(fullPath, "YandexMusicLocal.exe");
+            if (!File.Exists(executable))
+                return false;
+
+            if (File.Exists(Path.Combine(fullPath, InstallMarkerName)))
+                return true;
+
+            // Local developer builds from build_local_music.bat do not have an
+            // installer marker. Accept only the explicit stable build marker;
+            // "preview" output must never be treated as the installed release.
+            string buildInfo = Path.Combine(fullPath, "BUILD_INFO.txt");
+            if (!File.Exists(buildInfo))
+                return false;
+            string metadata = File.ReadAllText(buildInfo);
+            return metadata.Contains("Build kind: release", StringComparison.OrdinalIgnoreCase) &&
+                   !metadata.Contains("Build kind: preview", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? GetShortcutTarget(string shortcutPath)
+    {
+        if (!File.Exists(shortcutPath))
+            return null;
+
+        Type? shellType = Type.GetTypeFromProgID("WScript.Shell");
+        if (shellType is null)
+            return null;
+
+        object? shell = null;
+        object? shortcut = null;
+        try
+        {
+            shell = Activator.CreateInstance(shellType);
+            if (shell is null)
+                return null;
+            dynamic automation = shell;
+            shortcut = automation.CreateShortcut(shortcutPath);
+            dynamic link = shortcut;
+            return (string?)link.TargetPath;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (shortcut is not null && Marshal.IsComObject(shortcut))
+                Marshal.FinalReleaseComObject(shortcut);
+            if (shell is not null && Marshal.IsComObject(shell))
+                Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
+    internal static string? FindExistingInstallation()
+    {
+        var candidates = new List<string>();
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(UninstallRegistryPath);
+            string? registered = key?.GetValue("InstallLocation") as string;
+            if (!string.IsNullOrWhiteSpace(registered))
+                candidates.Add(registered);
+        }
+        catch { }
+
+        candidates.Add(DefaultInstallDirectory);
+        string? desktopTarget = GetShortcutTarget(DesktopShortcutPath);
+        if (!string.IsNullOrWhiteSpace(desktopTarget))
+            candidates.Add(Path.GetDirectoryName(desktopTarget)!);
+        string? startMenuTarget = GetShortcutTarget(StartMenuShortcutPath);
+        if (!string.IsNullOrWhiteSpace(startMenuTarget))
+            candidates.Add(Path.GetDirectoryName(startMenuTarget)!);
+
+        return candidates
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(IsRecognizedInstallation);
+    }
+
+    internal static string GetInstalledVersion(string directory)
+    {
+        try
+        {
+            string marker = Path.Combine(directory, InstallMarkerName);
+            if (File.Exists(marker))
+            {
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(marker));
+                if (document.RootElement.TryGetProperty("Version", out JsonElement value))
+                    return value.GetString() ?? "неизвестна";
+            }
+            if (File.Exists(Path.Combine(directory, "BUILD_INFO.txt")))
+                return "локальная стабильная сборка";
+        }
+        catch { }
+        return "неизвестна";
+    }
+
+    internal static string? BackupUserData()
+    {
+        string dataDirectory = UserDataDirectory;
+        if (!Directory.Exists(dataDirectory))
+            return null;
+
+        string[] importantFiles =
+        [
+            "settings.json",
+            "music_collection.db",
+            "music_collection.db-wal",
+            "music_collection.db-shm"
+        ];
+        if (!importantFiles.Any(name => File.Exists(Path.Combine(dataDirectory, name))))
+            return null;
+
+        string backupRoot = Path.Combine(dataDirectory, "Backups");
+        string backupDirectory = Path.Combine(
+            backupRoot, "before-update-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
+        Directory.CreateDirectory(backupDirectory);
+
+        try
+        {
+            int copied = 0;
+            foreach (string name in importantFiles)
+            {
+                string source = Path.Combine(dataDirectory, name);
+                if (!File.Exists(source))
+                    continue;
+                File.Copy(source, Path.Combine(backupDirectory, name), overwrite: false);
+                copied++;
+            }
+            if (copied == 0)
+            {
+                Directory.Delete(backupDirectory, recursive: true);
+                return null;
+            }
+            return backupDirectory;
+        }
+        catch
+        {
+            try { if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true); } catch { }
+            throw;
+        }
+    }
+
+    internal static void RestoreUserDataBackup(string backupDirectory)
+    {
+        if (!Directory.Exists(backupDirectory))
+            return;
+        Directory.CreateDirectory(UserDataDirectory);
+        foreach (string file in Directory.EnumerateFiles(backupDirectory))
+        {
+            string destination = Path.Combine(UserDataDirectory, Path.GetFileName(file));
+            File.Copy(file, destination, overwrite: true);
+        }
+    }
+
     internal static void CreateShortcut(string shortcutPath, string targetPath, string description)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(shortcutPath)!);
@@ -230,7 +463,7 @@ internal static class Program
             link.TargetPath = targetPath;
             link.Arguments = "";
             link.WorkingDirectory = Path.GetDirectoryName(targetPath);
-            link.IconLocation = targetPath + ",0";
+            link.IconLocation = Path.Combine(Path.GetDirectoryName(targetPath)!, "local_music.ico") + ",0";
             link.Description = description;
             link.Save();
         }
@@ -277,7 +510,10 @@ internal sealed class SetupForm : Form
 
     public SetupForm()
     {
-        Text = "Установка Local Music";
+        string? existingInstall = Program.FindExistingInstallation();
+        Text = existingInstall is null
+            ? (Program.IsPreviewBuild ? "Установка тестовой версии Local Music" : "Установка Local Music")
+            : (Program.IsPreviewBuild ? "Тестовое обновление Local Music" : "Обновление Local Music");
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(720, 470);
         Size = new Size(760, 520);
@@ -313,7 +549,7 @@ internal sealed class SetupForm : Form
         root.Controls.Add(heading, 0, 0);
 
         _installPath = AddFolderRow(root, 1, "Папка установки программы",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Local Music"));
+            existingInstall ?? Program.DefaultInstallDirectory);
         _downloadPath = AddFolderRow(root, 2, "Временная папка загрузки и распаковки",
             Path.Combine(Path.GetTempPath(), "LocalMusic-Setup"));
 
@@ -326,14 +562,16 @@ internal sealed class SetupForm : Form
             BackColor = BackColor
         };
         _desktopShortcut = NewCheckBox("Создать ярлык на рабочем столе", true);
-        _startMenuShortcut = NewCheckBox("Добавить Local Music в меню «Пуск»", true);
+        _startMenuShortcut = NewCheckBox("Добавить Local Music в меню «Пуск»", false);
         _launchAfterInstall = NewCheckBox("Запустить Local Music после установки", true);
         options.Controls.AddRange([_desktopShortcut, _startMenuShortcut, _launchAfterInstall]);
         root.Controls.Add(options, 0, 3);
 
         _status = new Label
         {
-            Text = "Установщик подготовлен. Нажми «Установить».",
+            Text = existingInstall is null
+                ? "Установщик готов. Можно установить Local Music."
+                : $"Найдена версия {Program.GetInstalledVersion(existingInstall)}. Настройки и история прослушивания будут сохранены.",
             Dock = DockStyle.Fill,
             ForeColor = Color.Gainsboro,
             TextAlign = ContentAlignment.MiddleLeft
@@ -352,7 +590,7 @@ internal sealed class SetupForm : Form
         };
         _installButton = new Button
         {
-            Text = "Установить",
+            Text = existingInstall is null ? "Установить" : "Обновить",
             Width = 150,
             Height = 38,
             BackColor = Color.FromArgb(255, 223, 0),
@@ -367,6 +605,22 @@ internal sealed class SetupForm : Form
         footer.Controls.Add(cancel);
         root.Controls.Add(footer, 0, 6);
         CancelButton = cancel;
+        _installPath.TextChanged += (_, _) => UpdateInstallMode();
+        UpdateInstallMode();
+    }
+
+    private void UpdateInstallMode()
+    {
+        bool isUpdate = Program.IsRecognizedInstallation(_installPath.Text.Trim());
+        _installButton.Text = isUpdate ? "Обновить" : "Установить";
+        if (isUpdate)
+        {
+            _status.Text = $"Найдена версия {Program.GetInstalledVersion(_installPath.Text.Trim())}. История и настройки будут сохранены.";
+        }
+        else
+        {
+            _status.Text = "Будет установлена новая копия Local Music. Существующие пользовательские данные не удаляются.";
+        }
     }
 
     private static CheckBox NewCheckBox(string text, bool isChecked) =>
@@ -416,19 +670,46 @@ internal sealed class SetupForm : Form
 
     private async Task InstallAsync()
     {
+        string selectedInstallDirectory;
+        try
+        {
+            selectedInstallDirectory = Path.GetFullPath(_installPath.Text.Trim());
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show("Неверная папка установки: " + exception.Message,
+                "Local Music", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (Program.IsRecognizedInstallation(selectedInstallDirectory))
+        {
+            string oldVersion = Program.GetInstalledVersion(selectedInstallDirectory);
+            DialogResult answer = MessageBox.Show(
+                $"Найдена установленная версия Local Music {oldVersion}.\n\n" +
+                "Обновить её этой сборкой? Настройки, история прослушивания, сессии и избранное останутся на месте.\n" +
+                "Перед обновлением будет создана резервная копия базы и настроек.",
+                "Обновление Local Music",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes)
+                return;
+        }
+
         _installButton.Enabled = false;
         _progress.Style = ProgressBarStyle.Marquee;
         _progress.MarqueeAnimationSpeed = 24;
         string? extractionDirectory = null;
         string? deploymentDirectory = null;
         string? backupDirectory = null;
+        string? userDataBackupDirectory = null;
 
         try
         {
             if (Program.IsApplicationRunning())
                 throw new InvalidOperationException("Сначала полностью закрой Local Music, затем повтори установку.");
 
-            string installDirectory = Path.GetFullPath(_installPath.Text.Trim());
+            string installDirectory = selectedInstallDirectory;
             string downloadDirectory = Path.GetFullPath(_downloadPath.Text.Trim());
             if (string.IsNullOrWhiteSpace(installDirectory) || string.IsNullOrWhiteSpace(downloadDirectory))
                 throw new InvalidOperationException("Укажи обе папки.");
@@ -462,6 +743,7 @@ internal sealed class SetupForm : Form
                 {
                     Name = "Local Music",
                     Version = Program.Version,
+                    Channel = Program.BuildChannel,
                     InstalledAtUtc = DateTime.UtcNow,
                     InstallDirectory = installDirectory
                 }, new JsonSerializerOptions { WriteIndented = true }),
@@ -469,8 +751,12 @@ internal sealed class SetupForm : Form
 
             if (Directory.Exists(installDirectory))
             {
-                if (!File.Exists(Path.Combine(installDirectory, Program.InstallMarkerName)))
+                if (!Program.IsRecognizedInstallation(installDirectory))
                     throw new IOException("Выбранная папка уже существует и не распознана как установка Local Music. Выбери пустую папку.");
+
+                ReportStatus("Создаю резервную копию настроек и истории прослушивания…");
+                userDataBackupDirectory = Program.BackupUserData();
+
                 backupDirectory = installDirectory + ".backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
                 Directory.Move(installDirectory, backupDirectory);
             }
@@ -513,9 +799,13 @@ internal sealed class SetupForm : Form
             _progress.Style = ProgressBarStyle.Blocks;
             _progress.Value = 100;
             ReportStatus("Установка Local Music завершена.");
-            string detail = "Программа установлена.\n\nПапка: " + installDirectory +
+            string detail = (Program.IsPreviewBuild ? "Тестовая сборка Local Music установлена." : "Local Music установлена.") +
+                "\n\nПапка: " + installDirectory +
                 "\nДеинсталлятор: " + Path.Combine(installDirectory, "Uninstall.exe") +
-                "\n\nПри первом запуске выбери папку со своей музыкой.";
+                (userDataBackupDirectory is null
+                    ? "\n\nПользовательские настройки и история сохранены."
+                    : "\n\nРезервная копия настроек и истории: " + userDataBackupDirectory) +
+                "\n\nМузыкальная папка не перемещалась и не изменялась.";
             if (shortcutWarnings.Count > 0)
                 detail += "\n\nПредупреждения:\n" + string.Join("\n", shortcutWarnings);
             bool launch = _launchAfterInstall.Checked &&
@@ -542,11 +832,27 @@ internal sealed class SetupForm : Form
         }
         catch (Exception exception)
         {
+            string recoveryNote = "";
+            if (userDataBackupDirectory is not null)
+            {
+                try
+                {
+                    Program.RestoreUserDataBackup(userDataBackupDirectory);
+                    recoveryNote = "\n\nНастройки и история восстановлены из резервной копии:\n" +
+                        userDataBackupDirectory;
+                }
+                catch (Exception restoreError)
+                {
+                    recoveryNote = "\n\nНе удалось автоматически восстановить резервную копию: " +
+                        restoreError.Message + "\nКопия сохранена здесь:\n" + userDataBackupDirectory;
+                }
+            }
+
             _progress.Style = ProgressBarStyle.Blocks;
             _progress.MarqueeAnimationSpeed = 0;
             _progress.Value = 0;
             ReportStatus("Установка не завершена.");
-            MessageBox.Show(exception.Message, "Ошибка установки Local Music",
+            MessageBox.Show(exception.Message + recoveryNote, "Ошибка установки Local Music",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             _installButton.Enabled = true;
         }
