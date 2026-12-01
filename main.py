@@ -6893,6 +6893,9 @@ class MainWindow(QMainWindow):
             #AlbumPlayButton:pressed {{
                 background: {ACCENT_PRESSED};
             }}
+            #AlbumPlayButton:focus {{
+                border: 2px solid #fff0a0;
+            }}
             #AccentButton:focus {{
                 border: 2px solid #fff0a0;
             }}
