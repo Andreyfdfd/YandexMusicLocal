@@ -1718,14 +1718,14 @@ class ScanTask(QRunnable):
 
             existing_by_path = {}
             if same_library:
-                for file_path, file_size, mtime in existing_rows:
+                for file_path, file_size, mtime, track_artist in existing_rows:
                     if not file_path:
                         continue
                     existing_by_path[self._path_key(file_path)] = {
                         "file_path": str(file_path),
                         "file_size": int(file_size or 0),
                         "mtime": float(mtime or 0),
-                        "track_artist": row[3],
+                        "track_artist": track_artist,
                     }
 
             conn.execute("BEGIN")
