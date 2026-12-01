@@ -1543,7 +1543,9 @@ class ScanTask(QRunnable):
     @staticmethod
     def parse_media(path: Path) -> dict:
         result = {
+            # Album artist determines album grouping; track artist remains per-track.
             "artist": "Разные исполнители",
+            "track_artist": "Неизвестный исполнитель",
             "album": path.parent.name or "Синглы",
             "title": path.stem,
             "genre": "Разное",
