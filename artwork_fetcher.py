@@ -64,6 +64,11 @@ def _request(url: str, *, timeout: float = 10.0, max_bytes: int = MAX_IMAGE_BYTE
     return payload
 
 
+def _lucene_phrase(value: str) -> str:
+    escaped = str(value or "").replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + escaped + '"'
+
+
 def _musicbrainz_search(artist: str, album: str) -> list[dict]:
     global _LAST_MB_REQUEST
     # MusicBrainz asks clients to keep requests to roughly one per second.
@@ -72,7 +77,7 @@ def _musicbrainz_search(artist: str, album: str) -> list[dict]:
         if wait > 0:
             time.sleep(wait)
         _LAST_MB_REQUEST = time.monotonic()
-        query = f'releasegroup:"{album}" AND artist:"{artist}"'
+        query = f"releasegroup:{_lucene_phrase(album)} AND artist:{_lucene_phrase(artist)}"
         url = "https://musicbrainz.org/ws/2/release-group/?query=" + quote(query) + "&fmt=json&limit=8"
         data = _request(url, timeout=12, max_bytes=2 * 1024 * 1024)
     parsed = json.loads(data.decode("utf-8"))
