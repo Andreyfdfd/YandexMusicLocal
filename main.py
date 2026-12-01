@@ -4460,6 +4460,7 @@ class MainWindow(QMainWindow):
         self.scan_detail = None
         self._scan_task = None
         self._cover_repair_task = None
+        self._online_cover_repair_task = None
 
         self._settings_timer = QTimer(self)
         self._settings_timer.setSingleShot(True)
@@ -4869,9 +4870,23 @@ class MainWindow(QMainWindow):
                 self.album_page.load(self.album_page.album_id)
                 self.album_page.track_list.set_playing_path(self.current_path)
             if self.current_track:
-                album_info = fetch_album_info(int(self.current_track.get("album_id") or 0))
-                self.current_track["cover_path"] = album_info.get("cover_path", "") if album_info else ""
+                conn = db_connect()
+                try:
+                    cover_row = conn.execute(
+                        "SELECT cover_path FROM albums WHERE artist=? AND album_name=?",
+                        (self.current_track.get("artist"), self.current_track.get("album")),
+                    ).fetchone()
+                finally:
+                    conn.close()
+                self.current_track["cover_path"] = cover_row[0] if cover_row and cover_row[0] else ""
+                for queued_track in self.queue:
+                    if (
+                        queued_track.get("artist") == self.current_track.get("artist")
+                        and queued_track.get("album") == self.current_track.get("album")
+                    ):
+                        queued_track["cover_path"] = self.current_track["cover_path"]
                 self.home.set_now_playing(self.current_track)
+                self.player_bar.set_track(self.current_track)
         self.statusBar().showMessage(
             f"Поиск обложек завершён: найдено {found}, не найдено {misses} (проверено {total})",
             10000,
