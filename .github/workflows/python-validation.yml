@@ -12,7 +12,7 @@ on:
     branches:
       - main
       - develop
-      - fix/album-artist-compilation-metadata
+      - fix/various-artist-covers-and-installer-default
 
 jobs:
   validate:
