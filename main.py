@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Optional
 
 from mutagen import File as MutagenFile
+from artwork_fetcher import find_cover_bytes
 
 # ============================================================================
 # ПУТИ И НАСТРОЙКИ ПРИЛОЖЕНИЯ
@@ -446,6 +447,14 @@ CREATE INDEX IF NOT EXISTS idx_listening_started ON listening_sessions(started_a
 CREATE INDEX IF NOT EXISTS idx_listening_track ON listening_sessions(track_key);
 CREATE INDEX IF NOT EXISTS idx_listening_artist ON listening_sessions(artist);
 CREATE INDEX IF NOT EXISTS idx_listening_album ON listening_sessions(artist, album);
+
+CREATE TABLE IF NOT EXISTS cover_lookup_cache (
+    album_id INTEGER PRIMARY KEY,
+    checked_at REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'miss',
+    provider TEXT DEFAULT NULL,
+    FOREIGN KEY(album_id) REFERENCES albums(id) ON DELETE CASCADE
+);
 
 """
 
@@ -1840,6 +1849,71 @@ class CoverRepairTask(QRunnable):
                 conn.close()
 
 
+class OnlineCoverRepairSignals(QObject):
+    progress = pyqtSignal(int, int, str)
+    finished = pyqtSignal(int, int, int)
+    error = pyqtSignal(str)
+
+
+class OnlineCoverRepairTask(QRunnable):
+    """User-triggered, conservative online search for albums with no local artwork."""
+
+    RETRY_AFTER_SECONDS = 30 * 24 * 60 * 60
+
+    def __init__(self):
+        super().__init__()
+        self.signals = OnlineCoverRepairSignals()
+        self.setAutoDelete(True)
+
+    def run(self) -> None:
+        conn = None
+        found = 0
+        misses = 0
+        total = 0
+        try:
+            conn = db_connect()
+            now = time.time()
+            rows = conn.execute(
+                """
+                SELECT a.id, a.artist, a.album_name, a.cover_path, c.checked_at, c.status
+                FROM albums a
+                LEFT JOIN cover_lookup_cache c ON c.album_id=a.id
+                WHERE a.cover_path IS NULL OR a.cover_path=''
+                ORDER BY a.artist COLLATE NOCASE, a.album_name COLLATE NOCASE
+                """
+            ).fetchall()
+            todo = [
+                row for row in rows
+                if not (row[4] and now - float(row[4]) < self.RETRY_AFTER_SECONDS)
+            ]
+            total = len(todo)
+            for index, (album_id, artist, album, _cover, _checked, _status) in enumerate(todo, 1):
+                artwork = find_cover_bytes(str(artist or ""), str(album or ""))
+                saved_path = save_cover_bytes(artwork) if artwork else None
+                if saved_path and Path(saved_path).is_file():
+                    conn.execute("UPDATE albums SET cover_path=? WHERE id=?", (saved_path, album_id))
+                    status = "found"
+                    found += 1
+                else:
+                    status = "miss"
+                    misses += 1
+                conn.execute(
+                    "INSERT INTO cover_lookup_cache(album_id, checked_at, status, provider) "
+                    "VALUES (?, ?, ?, 'MusicBrainz/Cover Art Archive') "
+                    "ON CONFLICT(album_id) DO UPDATE SET checked_at=excluded.checked_at, "
+                    "status=excluded.status, provider=excluded.provider",
+                    (album_id, time.time(), status),
+                )
+                conn.commit()
+                self.signals.progress.emit(index, total, f"{artist} — {album}")
+            self.signals.finished.emit(found, misses, total)
+        except Exception as exc:
+            self.signals.error.emit(str(exc))
+        finally:
+            if conn:
+                conn.close()
+
+
 # ============================================================================
 # DB-ВЫБОРКИ
 # ============================================================================
@@ -2861,6 +2935,7 @@ class HomePage(QWidget):
     play_all = pyqtSignal()
     shuffle_all = pyqtSignal()
     sort_changed = pyqtSignal(str, bool)
+    online_cover_search_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -2905,6 +2980,14 @@ class HomePage(QWidget):
         self.sort.combo.blockSignals(False)
         self.sort.changed.connect(self.sort_changed.emit)
         heading.addWidget(self.sort)
+
+        self.online_covers_button = QPushButton("Обложки онлайн")
+        self.online_covers_button.setObjectName("GhostButton")
+        self.online_covers_button.setToolTip(
+            "Найти изображения для альбомов без локальных обложек. Поиск выполняется только по нажатию."
+        )
+        self.online_covers_button.clicked.connect(self.online_cover_search_requested.emit)
+        heading.addWidget(self.online_covers_button)
 
         shuffle = IconButton("🔀", 40, "Перемешать всю библиотеку")
         shuffle.clicked.connect(self.shuffle_all.emit)
@@ -4441,6 +4524,7 @@ class MainWindow(QMainWindow):
         self.home.play_all.connect(self.play_all)
         self.home.shuffle_all.connect(self.shuffle_all)
         self.home.sort_changed.connect(self.home_sort_changed)
+        self.home.online_cover_search_requested.connect(self.start_online_cover_repair)
 
         self.album_page = AlbumPage(self.music_folder)
         self.album_page.back.connect(self.show_albums)
@@ -4747,6 +4831,58 @@ class MainWindow(QMainWindow):
                 mode, reverse = self.home.sort.current()
                 self.home.load_albums(mode, reverse)
             self.statusBar().showMessage(f"Обложки восстановлены: {repaired}", 4000)
+
+    def start_online_cover_repair(self) -> None:
+        if self._online_cover_repair_task is not None:
+            return
+        button = self.home.online_covers_button
+        button.setEnabled(False)
+        button.setText("Поиск обложек…")
+        self.statusBar().showMessage("Ищем недостающие обложки в MusicBrainz / Cover Art Archive…")
+        task = OnlineCoverRepairTask()
+        self._online_cover_repair_task = task
+        task.signals.progress.connect(self._online_cover_progress)
+        task.signals.finished.connect(self._online_cover_finished)
+        task.signals.error.connect(self._online_cover_error)
+        QThreadPool.globalInstance().start(task)
+
+    def _online_cover_progress(self, current: int, total: int, album_label: str) -> None:
+        self.statusBar().showMessage(
+            f"Поиск обложек: {current:,}/{total:,} · {album_label}".replace(",", " ")
+        )
+
+    def _online_cover_finished(self, found: int, misses: int, total: int) -> None:
+        self._online_cover_repair_task = None
+        button = self.home.online_covers_button
+        button.setEnabled(True)
+        button.setText("Обложки онлайн")
+        if found:
+            COVER_CACHE.clear()
+            mode, reverse = self.home.sort.current()
+            self.home.load_albums(mode, reverse)
+            self.library.refresh(
+                self.search_header.edit.text().strip()
+                if self.sidebar.btn_search.isChecked() else ""
+            )
+            self.library.set_playing(self.current_path)
+            if self.album_page.album_id is not None and self.stack.currentWidget() is self.album_page:
+                self.album_page.load(self.album_page.album_id)
+                self.album_page.track_list.set_playing_path(self.current_path)
+            if self.current_track:
+                album_info = fetch_album_info(int(self.current_track.get("album_id") or 0))
+                self.current_track["cover_path"] = album_info.get("cover_path", "") if album_info else ""
+                self.home.set_now_playing(self.current_track)
+        self.statusBar().showMessage(
+            f"Поиск обложек завершён: найдено {found}, не найдено {misses} (проверено {total})",
+            10000,
+        )
+
+    def _online_cover_error(self, message: str) -> None:
+        self._online_cover_repair_task = None
+        button = self.home.online_covers_button
+        button.setEnabled(True)
+        button.setText("Обложки онлайн")
+        self.statusBar().showMessage(f"Не удалось выполнить поиск обложек: {message}", 10000)
 
     # ---------------------------------------------------------------- navigation
     def show_home(self) -> None:
