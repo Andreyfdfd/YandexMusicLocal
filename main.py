@@ -5054,8 +5054,6 @@ class MainWindow(QMainWindow):
         self.now_playing_page.open_album.connect(self._open_current_album)
         self.now_playing_page.artist_clicked.connect(self.search_now)
         self.home.now.artist_clicked.connect(self.search_now)
-        self.player_bar.artist_clicked.connect(self.search_now)
-        self.player_bar.album_clicked.connect(self._open_album_from_link)
 
         self.stack.addWidget(self.library)
         self.stack.addWidget(self.home)
@@ -5078,6 +5076,8 @@ class MainWindow(QMainWindow):
         self.player_bar.seek.connect(self.seek_to)
         self.player_bar.queue_clicked.connect(self.on_queue_clicked)
         self.player_bar.favorite_changed.connect(self._current_favorite_changed)
+        self.player_bar.artist_clicked.connect(self.search_now)
+        self.player_bar.album_clicked.connect(self._open_album_from_link)
         player_bar_container = QWidget()
         player_bar_container.setObjectName("PlayerBarContainer")
         player_bar_layout = QHBoxLayout(player_bar_container)

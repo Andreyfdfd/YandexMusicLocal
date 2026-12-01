@@ -19,6 +19,7 @@ on:
       - fix/album-artist-compilation-metadata
       - feature/now-playing-and-favorites
       - fix/ambient-wave-always-active
+      - feature/clickable-artist-album-navigation
 
 jobs:
   validate:
