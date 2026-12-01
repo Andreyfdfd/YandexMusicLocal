@@ -926,7 +926,13 @@ def save_cover_bytes(data: Optional[bytes]) -> Optional[str]:
     digest = _cover_hash(data)
     output = COVER_CACHE_DIR / f"{digest}.jpg"
     if output.exists() and output.stat().st_size > 100:
-        return str(output)
+        try:
+            with Image.open(output) as cached:
+                cached.verify()
+            return str(output)
+        except Exception:
+            # Rebuild damaged cache entries from the original embedded bytes.
+            pass
     temp = output.with_name(f"{output.stem}.{threading.get_ident()}.tmp")
     try:
         from io import BytesIO
@@ -941,7 +947,8 @@ def save_cover_bytes(data: Optional[bytes]) -> Optional[str]:
             image.save(temp, format="JPEG", quality=92, optimize=True)
         temp.replace(output)
         return str(output)
-    except Exception:
+    except Exception as exc:
+        _artwork_log(f"save image failed | {digest} | {type(exc).__name__}: {exc}")
         try:
             if temp.exists():
                 temp.unlink()
@@ -1327,7 +1334,8 @@ def load_qimage_from_cover(path: str, size: int) -> Optional[QImage]:
             ).copy()
         COVER_CACHE.put(path, size, image)
         return image
-    except Exception:
+    except Exception as exc:
+        _artwork_log(f"decode image failed | {path} | {type(exc).__name__}: {exc}")
         return None
 
 
