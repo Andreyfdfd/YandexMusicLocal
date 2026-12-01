@@ -50,6 +50,7 @@ from typing import Optional
 
 from mutagen import File as MutagenFile
 from artwork_fetcher import find_cover_bytes
+from playback_resume import find_saved_track_index, saved_resume_position_ms
 
 # ============================================================================
 # ПУТИ И НАСТРОЙКИ ПРИЛОЖЕНИЯ
@@ -109,6 +110,7 @@ DEFAULT_SETTINGS = {
     "repeat_mode": 0,
     "shuffle": False,
     "last_track_rel": "",
+    "last_position_ms": 0,
     "geometry": None,
     "maximized": True,
 }
@@ -4926,6 +4928,8 @@ class MainWindow(QMainWindow):
         self.current_path = ""
         self._player_media_path = ""
         self.current_track: Optional[dict] = None
+        self._resume_position_pending = 0
+        self._last_progress_saved_ms = 0
         self.queue: list[dict] = []
         self.queue_index = -1
         self.history: list[int] = []
@@ -5608,6 +5612,8 @@ class MainWindow(QMainWindow):
         tracks = [self._normalise_track(track) for track in tracks]
         if not tracks:
             return
+        self._resume_position_pending = 0
+        self.settings["last_position_ms"] = 0
         self.queue = tracks
         self.queue_index = max(0, min(index, len(tracks) - 1))
         self.history = [self.queue_index]
@@ -5775,16 +5781,21 @@ class MainWindow(QMainWindow):
         self.current_track = track
         self.track_duration = int(track.get("duration_ms") or 0)
         self.player_bar.set_track(track)
-        self.now_playing_page.set_track(track, 0, "00:00", format_ms(self.track_duration), True)
+        start_position_ms = self._resume_position_pending
+        self.now_playing_page.set_track(
+            track, start_position_ms, format_ms(start_position_ms), format_ms(self.track_duration), True
+        )
         self.favorites_page.set_playing(path)
         self.player_bar.set_playing(True)
         self.player_bar.set_queue(self.queue, self.queue_index)
-        self.player_bar.set_progress(0, self.track_duration)
+        self.player_bar.set_progress(start_position_ms, self.track_duration)
         self.home.set_now_playing(track, playing=True)
         self.album_page.track_list.set_playing_path(path)
         self.library.set_playing(path)
         self._begin_listening_session(track)
         self.settings["last_track_rel"] = track.get("relative_path", "")
+        if not self._resume_position_pending:
+            self.settings["last_position_ms"] = 0
         self.settings["shuffle"] = self.shuffle_enabled
         self.settings["repeat_mode"] = self.repeat_mode
         self._settings_timer.start()
@@ -5986,12 +5997,14 @@ class MainWindow(QMainWindow):
                 pass
         self._player_media_path = ""
         self.queue = [self._normalise_track(track) for track in tracks]
-        self.queue_index = 0
-        self.history = [0]
+        saved_rel = str(self.settings.get("last_track_rel") or "")
+        saved_index = find_saved_track_index(self.queue, saved_rel)
+        self.queue_index = saved_index if saved_index >= 0 else 0
+        self.history = [self.queue_index]
         self.history_pos = 0
         self.shuffle_enabled = False
         self.player_bar.set_shuffle(False)
-        track = self.queue[0]
+        track = self.queue[self.queue_index]
         path = resolve_track_path(track, self.music_folder)
         if not path or not Path(path).is_file():
             return False
@@ -6001,15 +6014,26 @@ class MainWindow(QMainWindow):
         self.current_track = track
         self.track_duration = int(track.get("duration_ms") or 0)
         self.player_bar.set_track(track)
-        self.now_playing_page.set_track(track, 0, "00:00", format_ms(self.track_duration), False)
+        resume_ms = saved_resume_position_ms(
+            track.get("relative_path", ""),
+            self.settings.get("last_track_rel", ""),
+            self.settings.get("last_position_ms", 0),
+            self.track_duration,
+        )
+        self._resume_position_pending = resume_ms
+        self._last_progress_saved_ms = resume_ms
+        self.now_playing_page.set_track(
+            track, resume_ms, format_ms(resume_ms), format_ms(self.track_duration), False
+        )
         self.favorites_page.set_playing(path)
         self.player_bar.set_playing(False)
         self.player_bar.set_queue(self.queue, self.queue_index)
-        self.player_bar.set_progress(0, self.track_duration)
+        self.player_bar.set_progress(resume_ms, self.track_duration)
         self.home.set_now_playing(track, playing=False)
         self.album_page.track_list.set_playing_path(path)
         self.library.set_playing(path)
         self.settings["last_track_rel"] = track.get("relative_path", "")
+        self.settings["last_position_ms"] = resume_ms
         self._settings_timer.start()
         return True
 
@@ -6024,11 +6048,28 @@ class MainWindow(QMainWindow):
                 return
 
             current = max(0, self.player.get_time())
+            if self._resume_position_pending > 0 and state == vlc.State.Playing:
+                resume_at = self._resume_position_pending
+                self._resume_position_pending = 0
+                try:
+                    self.player.set_time(resume_at)
+                    current = max(0, self.player.get_time())
+                    if current < resume_at - 1000:
+                        current = resume_at
+                except Exception:
+                    current = resume_at
             total = self.player.get_length()
             if total <= 0:
                 total = self.track_duration
             self.player_bar.set_progress(current, total)
             is_playing = state == vlc.State.Playing
+            relative_path = str((self.current_track or {}).get("relative_path") or "")
+            if relative_path:
+                self.settings["last_track_rel"] = relative_path
+                self.settings["last_position_ms"] = current
+                if abs(current - self._last_progress_saved_ms) >= 1500:
+                    self._last_progress_saved_ms = current
+                    self._settings_timer.start()
             self.player_bar.set_playing(is_playing)
             self.now_playing_page.set_progress(current, total, is_playing)
 
@@ -6157,6 +6198,11 @@ class MainWindow(QMainWindow):
             self.settings["repeat_mode"] = self.repeat_mode
             if self.current_track:
                 self.settings["last_track_rel"] = self.current_track.get("relative_path", "")
+                if self.player is not None and self.current_path:
+                    try:
+                        self.settings["last_position_ms"] = max(0, int(self.player.get_time()))
+                    except Exception:
+                        pass
             if not self.isMaximized():
                 geometry = self.geometry()
                 self.settings["geometry"] = {
