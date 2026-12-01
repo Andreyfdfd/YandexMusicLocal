@@ -463,7 +463,7 @@ internal static class Program
             link.TargetPath = targetPath;
             link.Arguments = "";
             link.WorkingDirectory = Path.GetDirectoryName(targetPath);
-            link.IconLocation = Path.Combine(Path.GetDirectoryName(targetPath)!, "local_music.ico") + ",0";
+            link.IconLocation = Path.Combine(Path.GetDirectoryName(targetPath)!, "local_music_moon.ico") + ",0";
             link.Description = description;
             link.Save();
         }
