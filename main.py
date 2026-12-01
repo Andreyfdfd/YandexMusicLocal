@@ -436,6 +436,7 @@ CREATE TABLE IF NOT EXISTS listening_sessions (
     track_key TEXT NOT NULL,
     track_name TEXT NOT NULL,
     artist TEXT NOT NULL,
+    album_artist TEXT DEFAULT NULL,
     album TEXT NOT NULL,
     file_path TEXT NOT NULL DEFAULT '',
     started_at REAL NOT NULL,
@@ -601,12 +602,13 @@ def start_listening_session(track: dict) -> Optional[int]:
     try:
         cursor = conn.execute(
             """INSERT INTO listening_sessions
-               (track_key, track_name, artist, album, file_path, started_at, listened_ms, completed)
-               VALUES (?, ?, ?, ?, ?, ?, 0, 0)""",
+               (track_key, track_name, artist, album_artist, album, file_path, started_at, listened_ms, completed)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)""",
             (
                 file_path,
                 safe_text(track.get("track_name"), "Неизвестный трек"),
                 safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"),
+                safe_text(track.get("artist"), "Неизвестный исполнитель"),
                 safe_text(track.get("album"), "Без названия"),
                 file_path,
                 started_at,
@@ -828,10 +830,10 @@ def fetch_listening_view(mode: str, limit: int = 500) -> list[dict]:
 
         if mode == "Альбомы":
             rows = conn.execute(
-                """SELECT album, artist, COUNT(DISTINCT track_key),
+                """SELECT album, COALESCE(album_artist, artist), COUNT(DISTINCT track_key),
                           SUM(listened_ms), MAX(started_at)
                    FROM listening_sessions
-                   GROUP BY artist COLLATE NOCASE, album COLLATE NOCASE
+                   GROUP BY COALESCE(album_artist, artist) COLLATE NOCASE, album COLLATE NOCASE
                    ORDER BY SUM(listened_ms) DESC, album COLLATE NOCASE LIMIT ?""",
                 (int(limit),),
             ).fetchall()
