@@ -247,7 +247,7 @@ class IncrementalScannerTests(unittest.TestCase):
             conn.close()
 
         self.assertTrue(
-            {"relative_path", "duration_ms", "file_size", "mtime", "favorite"} <= columns
+            {"relative_path", "duration_ms", "file_size", "mtime", "favorite", "track_artist"} <= columns
         )
         self.assertIn("idx_tracks_duration", indexes)
         self.assertIn("idx_tracks_relative_path", indexes)
