@@ -1599,7 +1599,9 @@ class ScanTask(QRunnable):
                 tags = audio.tags
                 if tags:
                     if tags.get("\xa9ART"):
-                        result["artist"] = str(tags["\xa9ART"][0]).strip()
+                        result["track_artist"] = str(tags["\xa9ART"][0]).strip()
+                    if tags.get("aART"):
+                        result["artist"] = str(tags["aART"][0]).strip()
                     if tags.get("\xa9alb"):
                         result["album"] = str(tags["\xa9alb"][0]).strip()
                     if tags.get("\xa9nam"):
