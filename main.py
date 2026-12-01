@@ -104,6 +104,151 @@ ACCENT_PRESSED = "#e6c900"
 SUCCESS = "#a6df4f"
 DANGER = "#ff6666"
 
+# Genre labels are translated for display only. Original tag values remain
+# unchanged in SQLite and are used for filtering, so custom genres are preserved.
+GENRE_TRANSLATIONS = {
+    "acoustic": "Акустика",
+    "alternative": "Альтернатива",
+    "alternative & punk": "Альтернатива и панк",
+    "alternative rock": "Альтернативный рок",
+    "ambient": "Эмбиент",
+    "ambient techno": "Эмбиент-техно",
+    "anime": "Аниме",
+    "blues": "Блюз",
+    "bluegrass": "Блюграсс",
+    "bossa nova": "Босса-нова",
+    "breakbeat": "Брейкбит",
+    "children": "Детская музыка",
+    "children's music": "Детская музыка",
+    "chillout": "Чилаут",
+    "classical": "Классическая музыка",
+    "club": "Клубная музыка",
+    "comedy": "Юмор",
+    "country": "Кантри",
+    "country rock": "Кантри-рок",
+    "dance": "Танцевальная музыка",
+    "dance pop": "Танцевальный поп",
+    "darkwave": "Дарквейв",
+    "death metal": "Дэт-метал",
+    "disco": "Диско",
+    "downtempo": "Даунтемпо",
+    "drill": "Дрилл",
+    "drum & bass": "Драм-н-бейс",
+    "drum and bass": "Драм-н-бейс",
+    "dubstep": "Дабстеп",
+    "easy listening": "Лёгкая музыка",
+    "electro": "Электро",
+    "electro house": "Электро-хаус",
+    "electronic": "Электронная музыка",
+    "electronic music": "Электронная музыка",
+    "electronica": "Электроника",
+    "emo": "Эмо",
+    "experimental": "Экспериментальная музыка",
+    "film score": "Музыка к кино",
+    "folk": "Фолк",
+    "funk": "Фанк",
+    "garage rock": "Гаражный рок",
+    "glitch": "Глитч",
+    "gospel": "Госпел",
+    "gothic": "Готика",
+    "gothic rock": "Готик-рок",
+    "grindcore": "Грайндкор",
+    "grunge": "Гранж",
+    "hard rock": "Хард-рок",
+    "hardcore": "Хардкор",
+    "hardstyle": "Хардстайл",
+    "heavy metal": "Хеви-метал",
+    "hip hop": "Хип-хоп",
+    "hip-hop": "Хип-хоп",
+    "hiphop": "Хип-хоп",
+    "house": "Хаус",
+    "indie": "Инди",
+    "indie pop": "Инди-поп",
+    "indie rock": "Инди-рок",
+    "industrial": "Индастриал",
+    "instrumental": "Инструментальная музыка",
+    "j-pop": "Джей-поп",
+    "jazz": "Джаз",
+    "k-pop": "К-поп",
+    "latin": "Латиноамериканская музыка",
+    "lo-fi": "Лоу-фай",
+    "lounge": "Лаунж",
+    "metal": "Метал",
+    "minimal": "Минимал",
+    "minimal techno": "Минимал-техно",
+    "musical": "Мюзикл",
+    "new age": "Нью-эйдж",
+    "new wave": "Новая волна",
+    "noise": "Нойз",
+    "opera": "Опера",
+    "other": "Другое",
+    "phonk": "Фонк",
+    "pop": "Поп",
+    "pop rock": "Поп-рок",
+    "post-hardcore": "Пост-хардкор",
+    "post-punk": "Постпанк",
+    "post punk": "Постпанк",
+    "post-rock": "Пост-рок",
+    "post rock": "Пост-рок",
+    "progressive": "Прогрессивная музыка",
+    "progressive metal": "Прогрессивный метал",
+    "progressive rock": "Прогрессивный рок",
+    "psychedelic": "Психоделическая музыка",
+    "psychedelic rock": "Психоделический рок",
+    "psytrance": "Псайтранс",
+    "punk": "Панк",
+    "punk rock": "Панк-рок",
+    "r&b": "Ритм-н-блюз",
+    "rap": "Рэп",
+    "reggae": "Регги",
+    "reggaeton": "Реггетон",
+    "rock": "Рок",
+    "rock & roll": "Рок-н-ролл",
+    "rock and roll": "Рок-н-ролл",
+    "ska": "Ска",
+    "shoegaze": "Шугейз",
+    "singer-songwriter": "Авторская песня",
+    "soul": "Соул",
+    "soundtrack": "Саундтрек",
+    "spoken word": "Разговорный жанр",
+    "surf": "Сёрф-рок",
+    "swing": "Свинг",
+    "synth-pop": "Синти-поп",
+    "synthpop": "Синти-поп",
+    "tech house": "Тек-хаус",
+    "techno": "Техно",
+    "trance": "Транс",
+    "trap": "Трэп",
+    "trip-hop": "Трип-хоп",
+    "vocal": "Вокальная музыка",
+    "world": "Музыка народов мира",
+}
+
+
+def genre_display_name(value: str) -> str:
+    """Return a Russian label for known genres; preserve unknown/custom tag values."""
+    raw = str(value or "").strip()
+    if not raw:
+        return "Разное"
+    normalized = " ".join(raw.casefold().replace("_", " ").split())
+    return GENRE_TRANSLATIONS.get(normalized, raw)
+
+
+def genre_display_options(genres: list[str]) -> list[tuple[str, tuple[str, ...]]]:
+    """Group original genre tags by displayed label for an unambiguous UI filter."""
+    groups: dict[str, list[str]] = {}
+    for value in genres:
+        raw = str(value or "").strip()
+        if not raw:
+            continue
+        label = genre_display_name(raw)
+        groups.setdefault(label, []).append(raw)
+    return [
+        (label, tuple(sorted(set(values), key=str.casefold)))
+        for label, values in sorted(groups.items(), key=lambda item: item[0].casefold())
+    ]
+
+
 DEFAULT_SETTINGS = {
     "music_folder": "",
     "volume": 70,
@@ -2177,7 +2322,7 @@ def fetch_all_tracks(
 
 def search_tracks(
     query: str,
-    genre: str,
+    genre: str | tuple[str, ...] | None,
     sort_mode: str,
     reverse: bool,
     music_folder: Path,
@@ -2210,9 +2355,16 @@ def search_tracks(
             "OR CASEFOLD(t.file_path) LIKE CASEFOLD(?))"
         )
         args.extend([pattern] * 6)
-    if genre != "Все жанры":
-        conditions.append("t.genre=?")
-        args.append(genre)
+    if genre and genre != "Все жанры":
+        selected_genres = (genre,) if isinstance(genre, str) else tuple(genre)
+        selected_genres = tuple(value for value in selected_genres if value)
+        if len(selected_genres) == 1:
+            conditions.append("t.genre=?")
+            args.append(selected_genres[0])
+        elif selected_genres:
+            placeholders = ",".join("?" for _ in selected_genres)
+            conditions.append(f"t.genre IN ({placeholders})")
+            args.extend(selected_genres)
 
     conn = db_connect()
     try:
@@ -2835,23 +2987,23 @@ class TrackRow(QWidget):
         self.album.clicked.connect(lambda: self.album_clicked.emit(int(self.track.get("album_id") or 0), self.album.full_text()))
         root.addWidget(self.album, 4)
 
-        self.duration = QLabel(format_ms(track.get("duration_ms")))
-        self.duration.setObjectName("RowDuration")
-        self.duration.setFixedWidth(64)
-        self.duration.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        root.addWidget(self.duration)
-
         self.favorite_button = IconButton(
             "♥" if track.get("favorite") else "♡",
-            28,
+            34,
             "Убрать из избранного" if track.get("favorite") else "Добавить в избранное",
             checkable=True,
         )
         self.favorite_button.setObjectName("TrackFavoriteButton")
         self.favorite_button.setChecked(bool(track.get("favorite")))
-        self.favorite_button.setFont(QFont("Segoe UI Symbol", 16))
+        self.favorite_button.setFont(QFont("Segoe UI Symbol", 18))
         self.favorite_button.clicked.connect(self._toggle_favorite)
         root.addWidget(self.favorite_button)
+
+        self.duration = QLabel(format_ms(track.get("duration_ms")))
+        self.duration.setObjectName("RowDuration")
+        self.duration.setFixedWidth(64)
+        self.duration.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        root.addWidget(self.duration)
 
         # Compact metadata: title, artist, album and duration only.
         for child in (
@@ -3624,7 +3776,8 @@ class LibraryPage(QWidget):
         self.results: list[dict] = []
         self.sort_mode = "Название"
         self.reverse = False
-        self.genre = "Все жанры"
+        self.genre = None
+        self._genre_filter_values: dict[str, tuple[str, ...] | None] = {"Все жанры": None}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 8, 28, 22)
@@ -3648,7 +3801,12 @@ class LibraryPage(QWidget):
         self.genre_combo.setMinimumWidth(164)
         self.genre_combo.addItem("Все жанры")
         try:
-            self.genre_combo.addItems(fetch_genres())
+            for label, raw_values in genre_display_options(fetch_genres()):
+                # Keep the actual audio-tag values behind each Russian label.
+                if label == "Все жанры":
+                    label = "Все жанры (исходный тег)"
+                self.genre_combo.addItem(label)
+                self._genre_filter_values[label] = raw_values
         except Exception:
             pass
         self.genre_combo.currentTextChanged.connect(self._genre_changed)
@@ -3695,7 +3853,8 @@ class LibraryPage(QWidget):
             ("", 46),
             ("Название / исполнитель", 0),
             ("Альбом", 0),
-            ("Длительность", 78),
+            ("", 34),
+            ("Длительность", 64),
         ):
             label = QLabel(text)
             label.setObjectName("TableHeader")
@@ -3723,7 +3882,7 @@ class LibraryPage(QWidget):
         self.track_clicked.emit(index)
 
     def refresh(self, query: str = "") -> None:
-        self.genre = self.genre_combo.currentText()
+        self.genre = self._genre_filter_values.get(self.genre_combo.currentText())
         try:
             self.results = search_tracks(
                 query,
@@ -4632,7 +4791,9 @@ class FavoritesPage(QWidget):
         titles.addWidget(self.count)
         heading.addLayout(titles)
         heading.addStretch()
-        shuffle = IconButton("🔀", 40, "Перемешать любимые треки")
+        shuffle = PlayerModeButton("shuffle")
+        shuffle.setCheckable(False)
+        shuffle.setToolTip("Перемешать любимые треки")
         shuffle.clicked.connect(self.shuffle_all.emit)
         heading.addWidget(shuffle)
         play = QPushButton("▶  Слушать всё")
