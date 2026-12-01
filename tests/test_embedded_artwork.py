@@ -162,6 +162,50 @@ class EmbeddedArtworkTests(unittest.TestCase):
         main.DB_PATH = original_db
         main.COVER_CACHE_DIR = original_cache
 
+    def test_cover_repair_logs_album_identity_when_no_artwork_found(self):
+        original_db = main.DB_PATH
+        original_cache = main.COVER_CACHE_DIR
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            main.DB_PATH = root / "library.db"
+            main.COVER_CACHE_DIR = root / "covers"
+            main.COVER_CACHE_DIR.mkdir()
+            main.ensure_database_schema()
+            conn = main.db_connect()
+            try:
+                conn.execute(
+                    "INSERT INTO albums (artist, album_name, year, cover_path) "
+                    "VALUES (?, ?, ?, NULL)",
+                    ("Разные исполнители", "Сборник", 2024),
+                )
+                album_id = conn.execute("SELECT id FROM albums").fetchone()[0]
+                track = root / "track.mp3"
+                track.write_bytes(b"fixture")
+                conn.execute(
+                    "INSERT INTO tracks (album_id, track_name, genre, file_path, relative_path, "
+                    "duration_ms, file_size, mtime, favorite) "
+                    "VALUES (?, ?, ?, ?, ?, 1000, 6, 1.0, 0)",
+                    (album_id, "Track", "Test", str(track), track.name),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            logs = []
+            with mock.patch.object(main, "extract_embedded_cover", return_value=None), \
+                 mock.patch.object(main, "find_folder_cover_bytes", return_value=None), \
+                 mock.patch.object(main, "_artwork_log", side_effect=logs.append):
+                task = main.CoverRepairTask(root)
+                task.run()
+            self.assertEqual(len(logs), 1)
+            self.assertIn("artist=Разные исполнители", logs[0])
+            self.assertIn("album=Сборник", logs[0])
+            self.assertIn("album_tracks=1", logs[0])
+            self.assertIn("checked_files=1", logs[0])
+            self.assertIn("formats=.mp3", logs[0])
+        main.DB_PATH = original_db
+        main.COVER_CACHE_DIR = original_cache
+
     def test_track_resolver_reads_embedded_art_and_caches_reference(self):
         original_cache = main.COVER_CACHE_DIR
         with tempfile.TemporaryDirectory() as temp:
