@@ -8,6 +8,7 @@ on:
       - fix/ambient-wave-always-active
       - feature/clickable-artist-album-navigation
       - feature/playback-resume-state
+      - feature/autoplay-favorite-and-branding
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
@@ -16,6 +17,7 @@ on:
       - feature/now-playing-and-favorites
       - feature/clickable-artist-album-navigation
       - fix/player-bar-initialization-order
+      - feature/autoplay-favorite-and-branding
   workflow_dispatch:
 
 permissions:
