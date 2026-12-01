@@ -172,6 +172,18 @@ class IncrementalScannerTests(unittest.TestCase):
 
         self.assertEqual(albums, [("Various Artists", "Compilation", 2)])
         self.assertEqual(artists, [("Artist One",), ("Artist Two",)])
+        indexed_tracks = main.fetch_all_tracks(self.music)
+        sessions = []
+        for indexed_track in indexed_tracks:
+            session = main.start_listening_session(indexed_track)
+            self.assertIsNotNone(session)
+            main.update_listening_session(session, 1000, finished=True)
+            sessions.append(session)
+        album_history = main.fetch_listening_view("Альбомы")
+        self.assertEqual(len(album_history), 1)
+        self.assertEqual(album_history[0]["title"], "Compilation")
+        self.assertEqual(album_history[0]["artist"], "Various Artists")
+        self.assertEqual(album_history[0]["track_count"], 2)
         self.assertEqual(first.exists(), True)
         self.assertEqual(second.exists(), True)
 
