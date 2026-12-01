@@ -4039,6 +4039,13 @@ class LibraryPage(QWidget):
             columns.addWidget(label, 6 if text == "Название / исполнитель" else 0)
         root.addLayout(columns)
 
+        self.empty = QLabel("")
+        self.empty.setObjectName("EmptyState")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setWordWrap(True)
+        self.empty.setVisible(False)
+        root.addWidget(self.empty, 1)
+
         self.scroll = QScrollArea()
         self.scroll.setObjectName("ScrollArea")
         self.scroll.setWidgetResizable(True)
@@ -4056,17 +4063,42 @@ class LibraryPage(QWidget):
     def refresh(self, query: str = "") -> None:
         self.genre = self._genre_filter_values.get(self.genre_combo.currentText())
         try:
-            self.results = search_tracks(
+            results = search_tracks(
                 query,
                 self.genre,
                 self.sort_mode,
                 self.reverse,
                 self.music_folder,
             )
-        except Exception:
-            self.results = []
+        except Exception as exc:
+            self.count.setText("Не удалось загрузить треки")
+            self.count.setToolTip(str(exc))
+            if self.results:
+                self.empty.hide()
+                self.scroll.show()
+            else:
+                self.empty.setText(
+                    "Не удалось прочитать музыкальную библиотеку.\n"
+                    "Проверь доступность папки с музыкой и запусти сканирование ещё раз."
+                )
+                self.empty.show()
+                self.scroll.hide()
+            return
+
+        self.results = list(results or [])
+        self.count.setToolTip("")
         self.count.setText(f"{len(self.results)} треков")
         self.track_list.set_tracks(self.results)
+        if self.results:
+            self.empty.hide()
+            self.scroll.show()
+        else:
+            self.empty.setText(
+                "Треки не найдены.\n"
+                "Измени поиск или фильтр либо проверь выбранную папку с музыкой."
+            )
+            self.empty.show()
+            self.scroll.hide()
         QTimer.singleShot(0, lambda: self.track_list.load_visible_covers(0, self.scroll.viewport().height()))
 
     def _genre_changed(self, _text: str) -> None:
