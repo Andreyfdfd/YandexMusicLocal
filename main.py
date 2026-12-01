@@ -2103,6 +2103,7 @@ def _track_from_row(row) -> dict:
         mtime,
         favorite,
         artist,
+        track_artist,
         album,
         year,
         cover_path,
@@ -2119,6 +2120,7 @@ def _track_from_row(row) -> dict:
         "mtime": float(mtime or 0),
         "favorite": bool(favorite),
         "artist": safe_text(artist, "Неизвестный исполнитель"),
+        "track_artist": safe_text(track_artist, safe_text(artist, "Неизвестный исполнитель")),
         "album": safe_text(album, "Без названия"),
         "year": year,
         "cover_path": cover_path or "",
@@ -2139,6 +2141,7 @@ def _base_track_sql() -> str:
             t.mtime,
             t.favorite,
             a.artist,
+            COALESCE(t.track_artist, a.artist),
             a.album_name,
             a.year,
             a.cover_path,
@@ -2160,7 +2163,7 @@ def fetch_all_tracks(
 ) -> list[dict]:
     order_map = {
         "Название": "t.track_name COLLATE NOCASE, a.artist COLLATE NOCASE",
-        "Исполнитель": "a.artist COLLATE NOCASE, t.track_name COLLATE NOCASE",
+        "Исполнитель": "t.track_artist COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Альбом": "a.album_name COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Жанр": "t.genre COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Год": "a.year IS NULL, a.year, t.track_name COLLATE NOCASE",
@@ -2198,7 +2201,7 @@ def search_tracks(
 ) -> list[dict]:
     order_map = {
         "Название": "t.track_name COLLATE NOCASE",
-        "Исполнитель": "a.artist COLLATE NOCASE, t.track_name COLLATE NOCASE",
+        "Исполнитель": "t.track_artist COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Альбом": "a.album_name COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Жанр": "t.genre COLLATE NOCASE, t.track_name COLLATE NOCASE",
         "Год": "a.year IS NULL, a.year, t.track_name COLLATE NOCASE",
@@ -2217,12 +2220,13 @@ def search_tracks(
     if query.strip():
         conditions.append(
             "(CASEFOLD(t.track_name) LIKE CASEFOLD(?) "
+            "OR CASEFOLD(t.track_artist) LIKE CASEFOLD(?) "
             "OR CASEFOLD(a.artist) LIKE CASEFOLD(?) "
             "OR CASEFOLD(a.album_name) LIKE CASEFOLD(?) "
             "OR CASEFOLD(t.genre) LIKE CASEFOLD(?) "
             "OR CASEFOLD(t.file_path) LIKE CASEFOLD(?))"
         )
-        args.extend([pattern] * 5)
+        args.extend([pattern] * 6)
     if genre != "Все жанры":
         conditions.append("t.genre=?")
         args.append(genre)
@@ -2729,7 +2733,7 @@ class TrackRow(QWidget):
         self.title = title
         text_col.addWidget(title)
 
-        artist = ElidedLabel(safe_text(track.get("artist"), "Неизвестный исполнитель"), MUTED)
+        artist = ElidedLabel(safe_text(track.get("track_artist") or track.get("artist"), "Неизвестный исполнитель"), MUTED)
         artist.setFont(QFont("Segoe UI", 9))
         self.artist = artist
         text_col.addWidget(artist)
