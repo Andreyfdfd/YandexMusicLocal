@@ -1903,11 +1903,11 @@ class CoverRepairTask(QRunnable):
         conn = None
         try:
             conn = db_connect()
-            albums = conn.execute("SELECT id, cover_path FROM albums ORDER BY id").fetchall()
+            albums = conn.execute("SELECT id, artist, album_name, cover_path FROM albums ORDER BY id").fetchall()
             repaired = 0
             total = len(albums)
 
-            for index, (album_id, cover_path) in enumerate(albums, start=1):
+            for index, (album_id, album_artist, album_name, cover_path) in enumerate(albums, start=1):
                 if cover_path and is_valid_cover_file(str(cover_path)):
                     if index == 1 or index % 30 == 0 or index == total:
                         self.signals.progress.emit(index, total)
