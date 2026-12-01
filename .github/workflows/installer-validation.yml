@@ -9,8 +9,8 @@ on:
       - feature/clickable-artist-album-navigation
       - feature/playback-resume-state
       - feature/autoplay-favorite-and-branding
-      - feature/interface-interactions
       - feature/visual-foundation-audit
+      - feature/interface-interactions
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
@@ -21,6 +21,7 @@ on:
       - fix/player-bar-initialization-order
       - feature/autoplay-favorite-and-branding
       - feature/visual-foundation-audit
+      - feature/interface-interactions
   workflow_dispatch:
 
 permissions:
@@ -29,7 +30,6 @@ permissions:
 concurrency:
   group: installer-validation-${{ github.ref }}
   cancel-in-progress: true
-      - feature/interface-interactions
 
 jobs:
   installer:
