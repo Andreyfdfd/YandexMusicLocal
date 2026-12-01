@@ -3591,6 +3591,13 @@ class HomePage(QWidget):
         section.setObjectName("SectionTitle")
         root.addWidget(section)
 
+        self.empty = QLabel("")
+        self.empty.setObjectName("EmptyState")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setWordWrap(True)
+        self.empty.setVisible(False)
+        root.addWidget(self.empty, 1)
+
         self.scroll = QScrollArea()
         self.scroll.setObjectName("ScrollArea")
         self.scroll.setWidgetResizable(True)
@@ -3621,6 +3628,13 @@ class HomePage(QWidget):
         generation = self._query_generation
         self._query_in_progress = True
         self.count.setText("Загружаем альбомы…")
+        if self._albums:
+            self.empty.hide()
+            self.scroll.show()
+        else:
+            self.empty.setText("Загружаем альбомы…")
+            self.empty.show()
+            self.scroll.hide()
 
         # SQLite aggregation is now off the UI thread. Stale query results are
         # discarded when the user changes sorting or a newer refresh is requested.
@@ -3636,8 +3650,21 @@ class HomePage(QWidget):
         self._query_in_progress = False
         self._query_task = None
         if error:
-            self.count.setText("Не удалось загрузить библиотеку")
             self.count.setToolTip(error)
+            if self._albums:
+                self.count.setText(
+                    "Не удалось обновить · показана предыдущая версия"
+                )
+                self.empty.hide()
+                self.scroll.show()
+            else:
+                self.count.setText("Не удалось загрузить библиотеку")
+                self.empty.setText(
+                    "Не удалось загрузить альбомы.\n"
+                    "Проверь доступность папки с музыкой и запусти сканирование ещё раз."
+                )
+                self.empty.show()
+                self.scroll.hide()
             return
 
         self.count.setToolTip("")
@@ -3659,6 +3686,20 @@ class HomePage(QWidget):
         width = max(750, self.scroll.viewport().width())
         self._columns = max(2, min(8, (width - 24) // (ALBUM_CARD_WIDTH + 20)))
         self._created = 0
+
+        if not self._albums:
+            self.grid_widget.setMinimumHeight(1)
+            self.scroll.verticalScrollBar().setValue(0)
+            self.empty.setText(
+                "Альбомов пока нет.\n"
+                "Добавь музыку в выбранную папку, чтобы они появились здесь."
+            )
+            self.empty.show()
+            self.scroll.hide()
+            return
+
+        self.empty.hide()
+        self.scroll.show()
 
         # Reserve the full scroll height without creating a QWidget for every
         # album. Cards are materialized only near the viewport as the user scrolls.
