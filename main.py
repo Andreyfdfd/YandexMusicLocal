@@ -177,9 +177,7 @@ def _desktop_path() -> Path:
 
 
 def _create_runtime_icon() -> Path:
-    """Устанавливает и возвращает фирменную .ico с жёлтой луной на чёрном фоне."""
-    if ICON_PATH.exists() and ICON_PATH.stat().st_size > 100:
-        return ICON_PATH
+    """Install the current bundled brand icon, replacing stale cached copies."""
     candidates = []
     if getattr(sys, "frozen", False):
         candidates.append(Path(sys.executable).resolve().parent / "local_music.ico")
@@ -191,6 +189,13 @@ def _create_runtime_icon() -> Path:
                 return ICON_PATH
         except OSError:
             continue
+    # Fall back to an existing cached icon only when the package/source icon
+    # cannot be found, e.g. a legacy installation missing its icon resource.
+    try:
+        if ICON_PATH.is_file() and ICON_PATH.stat().st_size > 100:
+            return ICON_PATH
+    except OSError:
+        pass
     return Path("")
 
 
