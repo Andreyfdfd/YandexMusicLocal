@@ -5149,9 +5149,8 @@ class MainWindow(QMainWindow):
     def _post_start(self) -> None:
         create_desktop_shortcut_async()
         self._validate_music_folder()
-        # Warm up libVLC asynchronously after the window is visible. This avoids
-        # making the first user's Play action wait for the cold native startup.
-        self._request_vlc_initialization()
+        # Keep the restored track selected but paused. VLC is initialized only
+        # after an explicit Play request, preventing startup from ever autoplaying.
 
     # ------------------------------------------------------------------ folder
     def _validate_music_folder(self) -> None:
