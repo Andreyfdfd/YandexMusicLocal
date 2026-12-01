@@ -957,6 +957,19 @@ def save_cover_bytes(data: Optional[bytes]) -> Optional[str]:
         return None
 
 
+def is_valid_cover_file(path: Optional[str]) -> bool:
+    """Check that a cached/album artwork path contains a decodable image."""
+    if not path:
+        return False
+    try:
+        with Image.open(path) as image:
+            image.verify()
+        return True
+    except Exception as exc:
+        _artwork_log(f"invalid cover file | {path} | {type(exc).__name__}: {exc}")
+        return False
+
+
 def find_folder_cover_path(folder: Path) -> Optional[Path]:
     """Find local artwork using conventional names first, then any image in the album folder."""
     for filename in COVER_FILENAMES:
@@ -1163,7 +1176,7 @@ def resolve_track_cover_path(
     This function is called only from a background cover task.
     """
     fallback = str(fallback_cover_path or "")
-    fallback = fallback if fallback and Path(fallback).is_file() else ""
+    fallback = fallback if is_valid_cover_file(fallback) else ""
     if not audio_path:
         return fallback or None
 
@@ -1746,7 +1759,7 @@ class ScanTask(QRunnable):
                         album_id = int(row[0])
                         old_year = row[1]
                         old_cover_path = str(row[2]) if row[2] else None
-                        if old_cover_path and not Path(old_cover_path).is_file():
+                        if old_cover_path and not is_valid_cover_file(old_cover_path):
                             conn.execute(
                                 "UPDATE albums SET cover_path=NULL WHERE id=?",
                                 (album_id,),
@@ -1895,7 +1908,7 @@ class CoverRepairTask(QRunnable):
             total = len(albums)
 
             for index, (album_id, cover_path) in enumerate(albums, start=1):
-                if cover_path and Path(str(cover_path)).is_file():
+                if cover_path and is_valid_cover_file(str(cover_path)):
                     if index == 1 or index % 30 == 0 or index == total:
                         self.signals.progress.emit(index, total)
                     continue
@@ -2702,7 +2715,7 @@ class TrackRow(QWidget):
 
     def _resolved_cover(self) -> str:
         cover = self.track.get("cover_path") or ""
-        return cover if Path(cover).is_file() else ""
+        return cover if is_valid_cover_file(cover) else ""
 
     def ensure_cover(self) -> None:
         if self.cover_requested:
@@ -2889,7 +2902,7 @@ class AlbumCard(QFrame):
         if self.cover_requested:
             return
         self.cover_requested = True
-        path = self.cover_path if Path(self.cover_path).is_file() else ""
+        path = self.cover_path if is_valid_cover_file(self.cover_path) else ""
         if self.sample_track_path and Path(self.sample_track_path).is_file():
             self.cover.load_track(self.sample_track_path, path)
         else:
@@ -3008,7 +3021,7 @@ class NowPlayingHero(QFrame):
             f"Длительность: {format_ms(track.get('duration_ms'))}"
         )
         cover = track.get("cover_path") or ""
-        fallback = cover if Path(cover).is_file() else ""
+        fallback = cover if is_valid_cover_file(cover) else ""
         audio_path = str(track.get("file_path") or "")
         if audio_path and Path(audio_path).is_file():
             self.cover.load_track(audio_path, fallback)
@@ -3387,7 +3400,7 @@ class AlbumPage(QWidget):
             f"{info.get('year') or 'Год не указан'}  •  {len(self.tracks)} треков{played_hint}"
         )
         cover = info.get("cover_path") or (self.tracks[0].get("cover_path") if self.tracks else "")
-        fallback = cover if Path(cover).is_file() else ""
+        fallback = cover if is_valid_cover_file(cover) else ""
         if self.tracks:
             audio_path = resolve_track_path(self.tracks[0], self.music_folder)
             self.cover.load_track(audio_path, fallback)
