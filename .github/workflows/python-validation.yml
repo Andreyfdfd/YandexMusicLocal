@@ -12,6 +12,7 @@ on:
     branches:
       - main
       - develop
+      - fix/album-artist-compilation-metadata
 
 jobs:
   validate:
