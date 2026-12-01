@@ -5789,7 +5789,8 @@ class MainWindow(QMainWindow):
         self.player_bar.set_playing(True)
         self.player_bar.set_queue(self.queue, self.queue_index)
         self.player_bar.set_progress(start_position_ms, self.track_duration)
-        self.home.set_now_playing(track, playing=True)
+        self._last_progress_saved_ms = start_position_ms
+        self.home.set_now_playing(track, playing=True
         self.album_page.track_list.set_playing_path(path)
         self.library.set_playing(path)
         self._begin_listening_session(track)
@@ -5815,6 +5816,13 @@ class MainWindow(QMainWindow):
             state = self.player.get_state()
             if state == vlc.State.Playing:
                 self.player.pause()
+                try:
+                    self.settings["last_track_rel"] = (self.current_track or {}).get("relative_path", "")
+                    self.settings["last_position_ms"] = max(0, int(self.player.get_time()))
+                    self._last_progress_saved_ms = self.settings["last_position_ms"]
+                    self._settings_timer.start()
+                except Exception:
+                    pass
                 self.player_bar.set_playing(False)
                 self.home.now.set_playing(False)
                 self.now_playing_page.set_playing(False)
@@ -6064,7 +6072,7 @@ class MainWindow(QMainWindow):
             self.player_bar.set_progress(current, total)
             is_playing = state == vlc.State.Playing
             relative_path = str((self.current_track or {}).get("relative_path") or "")
-            if relative_path:
+            if relative_path and is_playing and not self._resume_position_pending:
                 self.settings["last_track_rel"] = relative_path
                 self.settings["last_position_ms"] = current
                 if abs(current - self._last_progress_saved_ms) >= 1500:
