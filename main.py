@@ -2959,6 +2959,7 @@ class TrackList(QWidget):
 
 class AlbumCard(QFrame):
     clicked = pyqtSignal(int)
+    artist_clicked = pyqtSignal(str)
     play_requested = pyqtSignal(int)
 
     def __init__(self, album: dict, parent=None):
@@ -3006,9 +3007,9 @@ class AlbumCard(QFrame):
         listened_ms = int(album.get("listened_ms") or 0)
         if listened_ms > 0:
             suffix.append(f"слушали {format_listening_ms(listened_ms)}")
-        self.subtitle = ElidedLabel(f"{artist}  •  " + "  •  ".join(suffix), MUTED)
+        self.subtitle = ClickableElidedLabel(f"{artist}  •  " + "  •  ".join(suffix), MUTED)
         self.subtitle.setFont(QFont("Segoe UI", 9))
-        self.subtitle.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.subtitle.clicked.connect(lambda: self.artist_clicked.emit(artist))
         root.addWidget(self.subtitle)
 
         self.cover_path = album.get("cover_path") or ""
@@ -3179,6 +3180,7 @@ class AlbumQueryTask(QRunnable):
 
 class HomePage(QWidget):
     album_selected = pyqtSignal(int)
+    artist_selected = pyqtSignal(str)
     album_play_requested = pyqtSignal(int)
     play_all = pyqtSignal()
     shuffle_all = pyqtSignal()
@@ -3343,6 +3345,7 @@ class HomePage(QWidget):
         for pos in range(self._created, end):
             card = AlbumCard(self._albums[pos])
             card.clicked.connect(self.album_selected.emit)
+            card.artist_clicked.connect(self.artist_selected.emit)
             card.play_requested.connect(self.album_play_requested.emit)
             self.grid.addWidget(card, pos // self._columns, pos % self._columns)
             self.cards.append(card)
@@ -3420,6 +3423,7 @@ class HomePage(QWidget):
 
 class AlbumPage(QWidget):
     back = pyqtSignal()
+    artist_clicked = pyqtSignal(str)
     play_from = pyqtSignal(int)
 
     def __init__(self, music_folder: Path, parent=None):
@@ -3461,8 +3465,9 @@ class AlbumPage(QWidget):
         self.title.setObjectName("PageTitleLarge")
         self.title.setWordWrap(True)
         info.addWidget(self.title)
-        self.artist = QLabel("—")
+        self.artist = ClickableElidedLabel("—", "#f0f0f3")
         self.artist.setObjectName("HeroArtist")
+        self.artist.clicked.connect(lambda: self.artist_clicked.emit(self.artist.full_text()))
         info.addWidget(self.artist)
         self.details = QLabel("—")
         self.details.setObjectName("MutedText")
@@ -3706,6 +3711,7 @@ class ListeningHistoryPage(QWidget):
     """Aggregated listening history: artists first, then their unique tracks."""
 
     track_activated = pyqtSignal(str)
+    artist_clicked = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -3768,6 +3774,7 @@ class ListeningHistoryPage(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setAlternatingRowColors(False)
         self.table.cellDoubleClicked.connect(self._activate_row)
+        self.table.cellClicked.connect(self._artist_cell_clicked)
         root.addWidget(self.table, 1)
 
         self.empty = QLabel("История появится после начала прослушивания")
@@ -3790,6 +3797,14 @@ class ListeningHistoryPage(QWidget):
         layout.addWidget(label)
         layout.addWidget(metric)
         return card, metric
+
+    def _artist_cell_clicked(self, row: int, column: int) -> None:
+        if column != 0:
+            return
+        item = self.table.item(row, 0)
+        artist = item.text().strip() if item is not None else ""
+        if artist:
+            self.artist_clicked.emit(artist)
 
     def _activate_row(self, row: int, _column: int) -> None:
         if self.current_artist is None:
@@ -4995,6 +5010,7 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.home = HomePage()
         self.home.album_selected.connect(self.show_album)
+        self.home.artist_selected.connect(self.search_now)
         self.home.album_play_requested.connect(self.play_album_from_zero)
         self.home.now.open_album_requested.connect(self._open_current_album)
         self.home.now.open_folder_requested.connect(self._open_current_folder)
@@ -5005,6 +5021,7 @@ class MainWindow(QMainWindow):
 
         self.album_page = AlbumPage(self.music_folder)
         self.album_page.back.connect(self.show_albums)
+        self.album_page.artist_clicked.connect(self.search_now)
         self.album_page.play_from.connect(self.play_album_index)
         self.album_page.track_list.artist_clicked.connect(self.search_now)
         self.album_page.track_list.album_clicked.connect(self._open_album_from_link)
@@ -5018,6 +5035,7 @@ class MainWindow(QMainWindow):
 
         self.history_page = ListeningHistoryPage()
         self.history_page.track_activated.connect(self.play_history_path)
+        self.history_page.artist_clicked.connect(self.search_now)
         self.favorites_page = FavoritesPage(self.music_folder)
         self.favorites_page.track_clicked.connect(self.play_favorite_index)
         self.favorites_page.track_list.artist_clicked.connect(self.search_now)
@@ -5034,7 +5052,6 @@ class MainWindow(QMainWindow):
         self.now_playing_page.open_album.connect(self._open_current_album)
         self.now_playing_page.artist_clicked.connect(self.search_now)
         self.home.now.artist_clicked.connect(self.search_now)
-        self.home.now.open_album_requested.connect(self._open_current_album)
         self.player_bar.artist_clicked.connect(self.search_now)
         self.player_bar.album_clicked.connect(self._open_album_from_link)
 
