@@ -3762,10 +3762,13 @@ class PlayerModeButton(QToolButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         active = self.isChecked() if self.mode == "shuffle" else self.repeat_mode > 0
-        color = QColor(
-            ACCENT_HOVER if self.underMouse() else ACCENT
-            if active else "#c1c1c9"
-        )
+        if self.underMouse():
+            icon_color = ACCENT_HOVER
+        elif active:
+            icon_color = ACCENT
+        else:
+            icon_color = "#c1c1c9"
+        color = QColor(icon_color)
         pen = QPen(
             color,
             2.0,
@@ -4065,14 +4068,19 @@ class PlayerBar(QFrame):
             self.favorite_btn.blockSignals(True)
             self.favorite_btn.setChecked(False)
             self.favorite_btn.setEnabled(False)
+            self.favorite_btn.setToolTip("Добавить в избранное")
             self.favorite_btn.blockSignals(False)
             return
         self.title.setText(safe_text(track.get("track_name"), "Неизвестный трек"))
         self.artist.setText(safe_text(track.get("artist"), "Неизвестный исполнитель"))
         self.album.setText(safe_text(track.get("album"), "—"))
         self.favorite_btn.blockSignals(True)
-        self.favorite_btn.setChecked(bool(track.get("favorite")))
+        is_favorite = bool(track.get("favorite"))
+        self.favorite_btn.setChecked(is_favorite)
         self.favorite_btn.setEnabled(bool(track.get("id")))
+        self.favorite_btn.setToolTip(
+            "Убрать из избранного" if is_favorite else "Добавить в избранное"
+        )
         self.favorite_btn.blockSignals(False)
         cover = track.get("cover_path") or ""
         fallback = cover if Path(cover).is_file() else ""
@@ -5109,20 +5117,24 @@ class MainWindow(QMainWindow):
             pass
 
     # ---------------------------------------------------------------- favorites
-    def on_favorite_changed(self, track_id: int, value: bool) -> None:
-        if track_id:
-            try:
-                set_favorite(track_id, value)
-            except Exception:
-                pass
+    def on_favorite_changed(self, track_id: int, value: bool) -> bool:
+        if not track_id:
+            return False
+        try:
+            set_favorite(track_id, value)
+            return True
+        except Exception as exc:
+            self.statusBar().showMessage(
+                f"Не удалось обновить избранное: {exc}", 5000
+            )
+            return False
 
     def _current_favorite_changed(self, value: bool) -> None:
         if not self.current_track:
             return
         track_id = int(self.current_track.get("id") or 0)
-        if not track_id:
+        if not self.on_favorite_changed(track_id, value):
             return
-        self.on_favorite_changed(track_id, value)
         self.current_track["favorite"] = bool(value)
         self.player_bar.favorite_btn.setToolTip(
             "Убрать из избранного" if value else "Добавить в избранное"
