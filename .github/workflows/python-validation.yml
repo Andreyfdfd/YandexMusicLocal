@@ -14,6 +14,7 @@ on:
       - feature/clickable-artist-album-navigation
       - feature/playback-resume-state
       - feature/autoplay-favorite-and-branding
+      - feature/interface-interactions
       - feature/visual-foundation-audit
   pull_request:
     branches:
@@ -26,6 +27,7 @@ on:
       - feature/clickable-artist-album-navigation
       - fix/player-bar-initialization-order
       - feature/autoplay-favorite-and-branding
+      - feature/visual-foundation-audit
 
 jobs:
   validate:
