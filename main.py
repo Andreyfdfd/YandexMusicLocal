@@ -1316,6 +1316,8 @@ def load_qimage_from_cover(path: str, size: int) -> Optional[QImage]:
     if not path:
         return None
     try:
+        from io import BytesIO
+
         with Image.open(path) as source:
             source = ImageOps.exif_transpose(source).convert("RGBA")
             fitted = ImageOps.fit(
@@ -1324,14 +1326,15 @@ def load_qimage_from_cover(path: str, size: int) -> Optional[QImage]:
                 method=Image.Resampling.LANCZOS,
                 centering=(0.5, 0.5),
             )
-            raw = fitted.tobytes("raw", "RGBA")
-            image = QImage(
-                raw,
-                fitted.width(),
-                fitted.height(),
-                fitted.width() * 4,
-                QImage.Format.Format_RGBA8888,
-            ).copy()
+            # Passing a temporary Python byte buffer to a QImage constructor can
+            # be fragile across Windows/PyQt builds. Decode a real PNG payload
+            # through Qt's own image plugin instead, then keep a detached copy.
+            png_buffer = BytesIO()
+            fitted.save(png_buffer, format="PNG")
+            image = QImage.fromData(png_buffer.getvalue(), "PNG")
+            if image.isNull():
+                raise ValueError("Qt failed to decode normalized PNG artwork")
+            image = image.copy()
         COVER_CACHE.put(path, size, image)
         return image
     except Exception as exc:
