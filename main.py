@@ -2575,12 +2575,19 @@ class ElidedLabel(QLabel):
 class ClickableElidedLabel(ElidedLabel):
     clicked = pyqtSignal()
 
-    def __init__(self, text: str = "", color: str = TEXT, parent=None):
+    def __init__(
+        self,
+        text: str = "",
+        color: str = TEXT,
+        parent=None,
+        compact: bool = False,
+    ):
         super().__init__(text, color, parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
         self.setMouseTracking(True)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._compact = bool(compact)
         self._text_hit_width = 0
         self._hover_text = False
         self._apply_color()
@@ -2596,6 +2603,14 @@ class ClickableElidedLabel(ElidedLabel):
 
     def _apply_color(self) -> None:
         focused = self.hasFocus()
+        if self._compact:
+            background = "rgba(138,118,43,22)" if focused else "transparent"
+            self.setStyleSheet(
+                f"color: {self._color}; border: none; border-radius: 5px; padding: 0px; background: {background};"
+            )
+            self.update()
+            return
+
         border = "#8a762b" if focused else "transparent"
         background = "rgba(255,255,255,8)" if focused else "transparent"
         self.setStyleSheet(
@@ -2603,10 +2618,27 @@ class ClickableElidedLabel(ElidedLabel):
         )
 
     def _apply_hover(self) -> None:
+        if self._compact:
+            self.setStyleSheet(
+                f"color: {self._color}; border: none; border-radius: 5px; padding: 0px; background: rgba(255,255,255,8);"
+            )
+            self.update()
+            return
+
         border = "#8a762b" if self.hasFocus() else "#494950"
         self.setStyleSheet(
             f"color: {self._color}; border: 1px solid {border}; border-radius: 5px; padding: 2px 4px; background: rgba(255,255,255,8);"
         )
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._compact and self.hasFocus():
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QColor("#8a762b"))
+            painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 5, 5)
+            painter.end()
 
     def focusInEvent(self, event) -> None:
         self._apply_hover() if self._hover_text else self._apply_color()
@@ -3246,6 +3278,10 @@ class AlbumCard(QFrame):
         title_font = QFont("Segoe UI", 10)
         title_font.setWeight(QFont.Weight.DemiBold)
         self.title.setFont(title_font)
+        self.title.setFixedHeight(20)
+        self.title.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
         self.title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         root.addWidget(self.title)
 
@@ -3259,8 +3295,16 @@ class AlbumCard(QFrame):
         listened_ms = int(album.get("listened_ms") or 0)
         if listened_ms > 0:
             suffix.append(f"слушали {format_listening_ms(listened_ms)}")
-        self.subtitle = ClickableElidedLabel(f"{artist}  •  " + "  •  ".join(suffix), MUTED)
+        self.subtitle = ClickableElidedLabel(
+            f"{artist}  •  " + "  •  ".join(suffix),
+            MUTED,
+            compact=True,
+        )
         self.subtitle.setFont(QFont("Segoe UI", 9))
+        self.subtitle.setFixedHeight(20)
+        self.subtitle.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
         self.subtitle.clicked.connect(lambda: self.artist_clicked.emit(artist))
         root.addWidget(self.subtitle)
 
