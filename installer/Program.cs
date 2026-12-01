@@ -65,13 +65,51 @@ internal static class Program
             RequireEntry(archive, "vlc/libvlc.dll");
             if (!archive.Entries.Any(x => x.FullName.StartsWith("_internal/", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("PyInstaller runtime files are missing from the payload.");
-            Console.WriteLine("Setup self-test passed. Embedded application payload is readable.");
+
+            SelfTestInstallationDetection();
+            Console.WriteLine("Setup self-test passed. Embedded package and install detection are valid.");
             return 0;
         }
         catch (Exception exception)
         {
             Console.Error.WriteLine(exception);
             return 1;
+        }
+    }
+
+    private static void SelfTestInstallationDetection()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "LocalMusic-Setup-SelfTest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string markedInstall = Path.Combine(root, "marked");
+            Directory.CreateDirectory(markedInstall);
+            File.WriteAllText(Path.Combine(markedInstall, "YandexMusicLocal.exe"), "");
+            File.WriteAllText(
+                Path.Combine(markedInstall, InstallMarkerName),
+                JsonSerializer.Serialize(new { Version = "1.2.3" }));
+            if (!IsRecognizedInstallation(markedInstall) || GetInstalledVersion(markedInstall) != "1.2.3")
+                throw new InvalidOperationException("A valid installer-marked Local Music folder was not recognized.");
+
+            string legacyRelease = Path.Combine(root, "legacy-release");
+            Directory.CreateDirectory(legacyRelease);
+            File.WriteAllText(Path.Combine(legacyRelease, "YandexMusicLocal.exe"), "");
+            File.WriteAllText(Path.Combine(legacyRelease, "BUILD_INFO.txt"),
+                "YandexMusicLocal\nBuild kind: release\nEntry point: main.py\n");
+            if (!IsRecognizedInstallation(legacyRelease))
+                throw new InvalidOperationException("A stable build.bat installation was not recognized.");
+
+            string previewBuild = Path.Combine(root, "preview");
+            Directory.CreateDirectory(previewBuild);
+            File.WriteAllText(Path.Combine(previewBuild, "YandexMusicLocal.exe"), "");
+            File.WriteAllText(Path.Combine(previewBuild, "BUILD_INFO.txt"),
+                "YandexMusicLocal\nBuild kind: preview\nEntry point: main.py\n");
+            if (IsRecognizedInstallation(previewBuild))
+                throw new InvalidOperationException("A Preview build was incorrectly recognized as the stable installation.");
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
         }
     }
 
