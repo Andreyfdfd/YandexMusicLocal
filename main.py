@@ -4353,7 +4353,7 @@ class PlayerBar(QFrame):
         )
         self.favorite_btn.blockSignals(False)
         cover = track.get("cover_path") or ""
-        fallback = cover if Path(cover).is_file() else ""
+        fallback = cover if is_valid_cover_file(cover) else ""
         audio_path = str(track.get("file_path") or "")
         if audio_path and Path(audio_path).is_file():
             self.cover.load_track(audio_path, fallback)
