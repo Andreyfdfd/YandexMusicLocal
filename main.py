@@ -5790,7 +5790,7 @@ class MainWindow(QMainWindow):
         self.player_bar.set_queue(self.queue, self.queue_index)
         self.player_bar.set_progress(start_position_ms, self.track_duration)
         self._last_progress_saved_ms = start_position_ms
-        self.home.set_now_playing(track, playing=True
+        self.home.set_now_playing(track, playing=True)
         self.album_page.track_list.set_playing_path(path)
         self.library.set_playing(path)
         self._begin_listening_session(track)
