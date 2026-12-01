@@ -114,10 +114,12 @@ class EmbeddedArtworkTests(unittest.TestCase):
             main.ensure_database_schema()
             conn = main.db_connect()
             try:
+                corrupt_cover = root / "corrupt-cover.jpg"
+                corrupt_cover.write_bytes(b"not an image")
                 conn.execute(
                     "INSERT INTO albums (artist, album_name, year, cover_path) "
-                    "VALUES (?, ?, ?, NULL)",
-                    ("Artist", "Album", 2024),
+                    "VALUES (?, ?, ?, ?)",
+                    ("Artist", "Album", 2024, str(corrupt_cover)),
                 )
                 album_id = conn.execute("SELECT id FROM albums").fetchone()[0]
                 paths = []
