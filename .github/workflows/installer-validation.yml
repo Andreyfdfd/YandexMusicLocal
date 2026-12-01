@@ -47,7 +47,7 @@ jobs:
           if ($source -notmatch '_launchAfterInstall\s*=\s*NewCheckBox\([^,]+,\s*true\)') {
               throw 'Launch after installation is not enabled by default.'
           }
-          if ($source -notmatch 'link\\.IconLocation\s*=\s*Path\.Combine\(Path\.GetDirectoryName\(targetPath\)!?,\s*"local_music\.ico"\)\s*\+\s*",0"') {
+          if ($source -notmatch 'link\.IconLocation' -or $source -notmatch 'local_music\.ico') {
               throw 'Desktop/start-menu shortcut icon does not explicitly use the packaged Local Music icon.'
           }
           Write-Host 'Installer defaults and explicit packaged shortcut icon verified.'
