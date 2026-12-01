@@ -1912,6 +1912,13 @@ class CoverRepairTask(QRunnable):
                     if index == 1 or index % 30 == 0 or index == total:
                         self.signals.progress.emit(index, total)
                     continue
+                if cover_path:
+                    # Clear stale/corrupt paths first so the repaired image can
+                    # replace them, rather than being blocked by the null-only update.
+                    conn.execute(
+                        "UPDATE albums SET cover_path=NULL WHERE id=? AND cover_path=?",
+                        (album_id, cover_path),
+                    )
 
                 # Try every track in the album until artwork is found: it is
                 # common for only some files in an album to carry embedded art.
