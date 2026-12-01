@@ -1059,8 +1059,10 @@ def _decode_tag_picture(value) -> Optional[bytes]:
         return None
     try:
         raw = value.encode("ascii") if isinstance(value, str) else bytes(value)
+        if _valid_picture_payload(raw):
+            return raw
         decoded = base64.b64decode(raw, validate=False)
-        return decoded or None
+        return decoded if _valid_picture_payload(decoded) else None
     except Exception:
         return None
 
