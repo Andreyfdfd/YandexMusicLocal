@@ -1624,7 +1624,10 @@ class ScanTask(QRunnable):
                     )
                     tags = getattr(audio, "tags", None) or {}
                     for tag_name, result_name in (
-                        ("artist", "artist"),
+                        ("artist", "track_artist"),
+                        ("albumartist", "artist"),
+                        ("album_artist", "artist"),
+                        ("album artist", "artist"),
                         ("album", "album"),
                         ("title", "title"),
                         ("genre", "genre"),
@@ -1632,7 +1635,11 @@ class ScanTask(QRunnable):
                         values = tags.get(tag_name) if hasattr(tags, "get") else None
                         if values:
                             value = values[0] if isinstance(values, (list, tuple)) else values
-                            result[result_name] = str(value).strip()
+                            text_value = str(value).strip()
+                            if text_value:
+                                if result_name == "artist" and result["artist"] != "Разные исполнители":
+                                    continue
+                                result[result_name] = text_value
                     dates = tags.get("date") if hasattr(tags, "get") else None
                     if dates:
                         raw = dates[0] if isinstance(dates, (list, tuple)) else dates
@@ -1640,6 +1647,11 @@ class ScanTask(QRunnable):
                         if raw[:4].isdigit():
                             result["year"] = int(raw[:4])
 
+            # If no Album Artist tag exists, use the track artist.
+            if result["track_artist"] == "Неизвестный исполнитель":
+                result["track_artist"] = result["artist"]
+            if result["artist"] == "Разные исполнители" and result["track_artist"] != "Неизвестный исполнитель":
+                result["artist"] = result["track_artist"]
             result["_audio"] = audio
         except Exception:
             # Битые/неподдерживаемые теги не должны ронять всё сканирование.
