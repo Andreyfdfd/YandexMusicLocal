@@ -7,7 +7,7 @@ ENCODED_SOURCE = ROOT / "assets" / "local_music_moon.png.b64"
 SOURCE = ROOT / "image.png"
 ASSET_SOURCE = ROOT / "assets" / "local_music_moon.png"
 ICO = ROOT / "local_music.ico"
-EXPECTED_SHA256 = "f3c36367abcc239e07151695f70478fd8e2a615c"
+EXPECTED_SHA256 = "73df74ce1701fbb7631c198f9cc581c6a0ba3d59eb2f26db458584566bc75579"
 
 data = base64.b64decode(ENCODED_SOURCE.read_text(encoding="ascii").strip())
 sha = hashlib.sha256(data).hexdigest()
