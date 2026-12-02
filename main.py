@@ -7101,8 +7101,6 @@ class MainWindow(QMainWindow):
                 queued["listened_ms"] = track_total_ms
         if self.stack.currentWidget() is self.history_page:
             self.history_page.refresh()
-        if self.stack.currentWidget() is self.yearly_recap_page:
-            self.load_yearly_recap(self.yearly_recap_page.selected_year())
 
     def _select_first_track(self) -> bool:
         """Select a sensible default track without opening VLC or starting playback."""
