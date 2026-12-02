@@ -103,6 +103,23 @@ class YearlyRecapPageTests(unittest.TestCase):
         self.assertIn("Пока нет итогов", page.slide_title.text())
         self.assertEqual(requested[0]["top_tracks"], [])
 
+    def test_recap_reveals_shared_wave_through_translucent_card(self):
+        page = main.YearlyRecapPage()
+        background = main.WaveBackground()
+        page.setParent(background)
+
+        # The recap must not create its own wave/timer; it reveals its parent.
+        self.assertFalse(page.testAttribute(main.Qt.WidgetAttribute.WA_StyledBackground))
+        self.assertEqual(page.findChildren(main.WaveBackground), [])
+        self.assertIn("background: rgba(17, 15, 10, 104)", page.styleSheet())
+        self.assertNotIn("qlineargradient", page.styleSheet())
+
+        background.set_ambient_enabled(True)
+        background._advance_ambient()
+        self.assertTrue(background._ambient_timer.isActive())
+        self.assertAlmostEqual(background._ambient_phase, 0.006, places=6)
+        background.set_ambient_enabled(False)
+
     def test_year_selector_emits_requested_year(self):
         page = main.YearlyRecapPage()
         selected = []
