@@ -70,7 +70,7 @@ class YearlyRecapPageTests(unittest.TestCase):
 
         self.assertGreaterEqual(len(page._slides), 8)
         self.assertEqual(page.slide_title.text(), "Это был твой год в музыке")
-        self.assertEqual(page.progress_label.text(), "01 / 09")
+        self.assertEqual(page.progress_label.text(), "01 / 10")
         self.assertEqual(requested, [data])
 
         page.next_slide()
