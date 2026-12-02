@@ -51,6 +51,7 @@ from typing import Optional
 from mutagen import File as MutagenFile
 from artwork_fetcher import find_cover_bytes
 from playback_resume import find_saved_track_index, saved_resume_position_ms
+from yearly_recap import fetch_available_years, fetch_yearly_recap
 
 # ============================================================================
 # ПУТИ И НАСТРОЙКИ ПРИЛОЖЕНИЯ
@@ -2721,6 +2722,7 @@ class Sidebar(QFrame):
     history_clicked = pyqtSignal()
     search_clicked = pyqtSignal()
     favorites_clicked = pyqtSignal()
+    yearly_recap_clicked = pyqtSignal()
     folder_clicked = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -2769,16 +2771,19 @@ class Sidebar(QFrame):
         home = self._make_button("home", "Главная")
         collection = self._make_button("albums", "Альбомы")
         history = self._make_button("history", "История")
+        yearly_recap = self._make_button("yearly", "Итоги года")
         search = self._make_button("search", "Поиск")
         favorites = self._make_button("favorites", "Любимые треки")
         self.btn_home = home
         self.btn_collection = collection
         self.btn_history = history
+        self.btn_yearly = yearly_recap
         self.btn_search = search
         self.btn_favorites = favorites
         root.addWidget(home)
         root.addWidget(collection)
         root.addWidget(history)
+        root.addWidget(yearly_recap)
         root.addWidget(search)
         root.addWidget(favorites)
 
@@ -2808,6 +2813,7 @@ class Sidebar(QFrame):
         self.btn_home.clicked.connect(self.home_clicked.emit)
         self.btn_collection.clicked.connect(self.collection_clicked.emit)
         self.btn_history.clicked.connect(self.history_clicked.emit)
+        self.btn_yearly.clicked.connect(self.yearly_recap_clicked.emit)
         self.btn_search.clicked.connect(self.search_clicked.emit)
         self.btn_favorites.clicked.connect(self.favorites_clicked.emit)
         self.btn_folder.clicked.connect(self.folder_clicked.emit)
@@ -2845,6 +2851,20 @@ class Sidebar(QFrame):
             painter.drawEllipse(QRectF(3, 3, 18, 18))
             painter.drawLine(12, 7, 12, 12)
             painter.drawLine(12, 12, 16, 14)
+        elif icon_key == "yearly":
+            star = QPainterPath()
+            star.moveTo(12, 2.5)
+            star.lineTo(14.4, 8.7)
+            star.lineTo(21, 9.1)
+            star.lineTo(16, 13.4)
+            star.lineTo(17.6, 20.5)
+            star.lineTo(12, 16.7)
+            star.lineTo(6.4, 20.5)
+            star.lineTo(8, 13.4)
+            star.lineTo(3, 9.1)
+            star.lineTo(9.6, 8.7)
+            star.closeSubpath()
+            painter.drawPath(star)
         elif icon_key == "favorites":
             heart = QPainterPath()
             heart.moveTo(12, 20)
@@ -2893,7 +2913,14 @@ class Sidebar(QFrame):
         return button
 
     def set_active(self, button: Optional[QToolButton]) -> None:
-        for candidate in (self.btn_home, self.btn_collection, self.btn_history, self.btn_search, self.btn_favorites):
+        for candidate in (
+            self.btn_home,
+            self.btn_collection,
+            self.btn_history,
+            self.btn_yearly,
+            self.btn_search,
+            self.btn_favorites,
+        ):
             candidate.blockSignals(True)
             candidate.setChecked(candidate is button)
             candidate.blockSignals(False)
@@ -5383,6 +5410,513 @@ class AnimatedStackedWidget(QStackedWidget):
         self._clear_transition()
 
 
+class YearlyRecapPage(QWidget):
+    """Swipe-like annual recap slides backed by real listening-history totals."""
+
+    year_selected = pyqtSignal(int)
+    playback_requested = pyqtSignal(object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._data: dict = {}
+        self._slides: list[dict] = []
+        self._slide_index = 0
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(28, 12, 28, 24)
+        root.setSpacing(14)
+
+        header = QHBoxLayout()
+        titles = QVBoxLayout()
+        titles.setSpacing(3)
+        eyebrow = QLabel("LOCAL MUSIC  ·  ЛИЧНАЯ СТАТИСТИКА")
+        eyebrow.setObjectName("YearRecapEyebrow")
+        titles.addWidget(eyebrow)
+        heading = QLabel("Итоги года")
+        heading.setObjectName("PageTitle")
+        titles.addWidget(heading)
+        header.addLayout(titles)
+        header.addStretch()
+
+        self.year_combo = QComboBox()
+        self.year_combo.setObjectName("Combo")
+        self.year_combo.setMinimumWidth(112)
+        self.year_combo.setToolTip("Выбрать год")
+        self.year_combo.currentTextChanged.connect(self._year_changed)
+        header.addWidget(self.year_combo)
+        root.addLayout(header)
+
+        self.slide_card = QFrame()
+        self.slide_card.setObjectName("YearRecapCard")
+        card_layout = QVBoxLayout(self.slide_card)
+        card_layout.setContentsMargins(38, 30, 38, 28)
+        card_layout.setSpacing(14)
+        card_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.slide_kicker = QLabel("ТВОЯ МУЗЫКА")
+        self.slide_kicker.setObjectName("YearRecapKicker")
+        self.slide_kicker.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card_layout.addWidget(self.slide_kicker)
+
+        self.slide_title = QLabel("Собираем твои итоги…")
+        self.slide_title.setObjectName("YearRecapTitle")
+        self.slide_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.slide_title.setWordWrap(True)
+        card_layout.addWidget(self.slide_title)
+
+        self.slide_value = QLabel("")
+        self.slide_value.setObjectName("YearRecapValue")
+        self.slide_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.slide_value.setWordWrap(True)
+        card_layout.addWidget(self.slide_value)
+
+        self.slide_details = QLabel("")
+        self.slide_details.setObjectName("YearRecapDetails")
+        self.slide_details.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.slide_details.setWordWrap(True)
+        card_layout.addWidget(self.slide_details)
+
+        self.cover = QLabel()
+        self.cover.setObjectName("YearRecapCover")
+        self.cover.setFixedSize(184, 184)
+        self.cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cover.hide()
+        card_layout.addWidget(self.cover, 0, Qt.AlignmentFlag.AlignCenter)
+
+        self.tracks_frame = QFrame()
+        self.tracks_frame.setObjectName("YearRecapTracks")
+        self.tracks_layout = QVBoxLayout(self.tracks_frame)
+        self.tracks_layout.setContentsMargins(0, 4, 0, 4)
+        self.tracks_layout.setSpacing(8)
+        self.tracks_frame.hide()
+        card_layout.addWidget(self.tracks_frame)
+
+        root.addWidget(self.slide_card, 1)
+
+        controls = QHBoxLayout()
+        self.previous_button = QPushButton("← Назад")
+        self.previous_button.setObjectName("GhostButton")
+        self.previous_button.clicked.connect(self.previous_slide)
+        controls.addWidget(self.previous_button)
+
+        controls.addStretch()
+        self.progress_label = QLabel("— / —")
+        self.progress_label.setObjectName("MutedText")
+        controls.addWidget(self.progress_label)
+        controls.addStretch()
+
+        self.next_button = QPushButton("Дальше →")
+        self.next_button.setObjectName("AccentButton")
+        self.next_button.clicked.connect(self.next_slide)
+        controls.addWidget(self.next_button)
+        root.addLayout(controls)
+
+        self.playback_note = QLabel(
+            "Во время просмотра играет подборка твоих самых прослушиваемых треков."
+        )
+        self.playback_note.setObjectName("DimText")
+        self.playback_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.playback_note)
+
+        self._slide_effect = QGraphicsOpacityEffect(self.slide_card)
+        self.slide_card.setGraphicsEffect(self._slide_effect)
+        self._slide_animation = QPropertyAnimation(self._slide_effect, b"opacity", self)
+        self._slide_animation.setDuration(150)
+        self._slide_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        self.setStyleSheet(
+            """
+            #YearRecapCard {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 #24221b, stop:0.55 #1b1b20, stop:1 #151519);
+                border: 1px solid #554822;
+                border-radius: 24px;
+            }
+            #YearRecapEyebrow, #YearRecapKicker {
+                color: #e4c64c;
+                font-size: 11px;
+                font-weight: 800;
+                letter-spacing: 2px;
+            }
+            #YearRecapTitle {
+                color: #ffffff;
+                font-size: 30px;
+                font-weight: 850;
+            }
+            #YearRecapValue {
+                color: #ffdf00;
+                font-size: 46px;
+                font-weight: 900;
+            }
+            #YearRecapDetails {
+                color: #c1c0c8;
+                font-size: 14px;
+                font-weight: 550;
+            }
+            #YearRecapCover {
+                background: #101014;
+                border: 1px solid #554822;
+                border-radius: 14px;
+            }
+            #YearRecapTracks {
+                background: rgba(0, 0, 0, 35);
+                border: 1px solid #3c382b;
+                border-radius: 14px;
+            }
+            #YearRecapTrackLine {
+                color: #e5e3eb;
+                font-size: 13px;
+                padding: 5px 10px;
+            }
+            """
+        )
+        self.set_loading()
+
+    def _year_changed(self, value: str) -> None:
+        try:
+            year = int(value)
+        except (TypeError, ValueError):
+            return
+        self.year_selected.emit(year)
+
+    def selected_year(self) -> Optional[int]:
+        try:
+            return int(self.year_combo.currentText())
+        except (TypeError, ValueError):
+            return None
+
+    def set_years(self, years: list[int], selected_year: int) -> None:
+        values = sorted({int(year) for year in years}, reverse=True)
+        if not values:
+            values = [int(selected_year)]
+        self.year_combo.blockSignals(True)
+        self.year_combo.clear()
+        for year in values:
+            self.year_combo.addItem(str(year), year)
+        index = self.year_combo.findData(int(selected_year))
+        if index < 0:
+            index = 0
+        self.year_combo.setCurrentIndex(index)
+        self.year_combo.blockSignals(False)
+
+    def set_loading(self) -> None:
+        self.slide_kicker.setText("ПОДОЖДИ НЕМНОГО")
+        self.slide_title.setText("Собираем твои музыкальные итоги…")
+        self.slide_value.clear()
+        self.slide_details.setText("Смотрим историю прослушиваний за выбранный год.")
+        self.cover.hide()
+        self.tracks_frame.hide()
+        self.previous_button.setEnabled(False)
+        self.next_button.setEnabled(False)
+        self.progress_label.setText("…")
+        self.playback_note.setText("Подготовка годовой подборки…")
+
+    def set_error(self, message: str) -> None:
+        self._slides = [{
+            "kicker": "НЕ УДАЛОСЬ ЗАГРУЗИТЬ ИТОГИ",
+            "title": "История прослушиваний временно недоступна",
+            "value": "",
+            "details": str(message or "Попробуй открыть итоги ещё раз."),
+        }]
+        self._slide_index = 0
+        self._render_slide(animate=False)
+        self.playback_note.setText("Фоновая подборка не запущена.")
+
+    @staticmethod
+    def _duration_label(milliseconds: int) -> str:
+        minutes = max(0, int(milliseconds or 0)) // 60_000
+        hours, minutes = divmod(minutes, 60)
+        if hours:
+            return f"{hours} ч {minutes:02d} мин" if minutes else f"{hours} ч"
+        return f"{minutes} мин" if minutes else "меньше минуты"
+
+    @staticmethod
+    def _format_number(value: int) -> str:
+        return f"{int(value or 0):,}".replace(",", " ")
+
+    def _build_slides(self, data: dict) -> list[dict]:
+        year = int(data.get("year") or 0)
+        if not data.get("has_data"):
+            return [{
+                "kicker": f"ТВОЙ {year} ГОД",
+                "title": "Пока нет итогов прослушивания",
+                "value": "",
+                "details": "В этом году пока не сохранилось ни одной сессии прослушивания.\n"
+                           "Когда музыка будет звучать через Local Music, здесь появятся твои итоги.",
+            }]
+
+        summary = data.get("summary") or {}
+        total_ms = int(summary.get("listened_ms") or 0)
+        total_label = self._duration_label(total_ms)
+        intro_details = (
+            f"{self._format_number(summary.get('tracks', 0))} треков  ·  "
+            f"{self._format_number(summary.get('artists', 0))} исполнителей  ·  "
+            f"{self._format_number(summary.get('sessions', 0))} включений"
+        )
+        slides = [
+            {
+                "kicker": f"LOCAL MUSIC  ·  {year}",
+                "title": "Это был твой год в музыке",
+                "value": total_label,
+                "details": intro_details,
+            },
+            {
+                "kicker": "СКОЛЬКО МУЗЫКИ БЫЛО В ТВОЁМ ГОДУ",
+                "title": "Музыка была рядом",
+                "value": total_label,
+                "details": (
+                    f"За год состоялось {self._format_number(summary.get('sessions', 0))} "
+                    f"сессий прослушивания."
+                ),
+            },
+        ]
+
+        top_artist = data.get("top_artist")
+        if top_artist:
+            slides.append({
+                "kicker": "ИСПОЛНИТЕЛЬ ГОДА",
+                "title": str(top_artist.get("artist") or "Неизвестный исполнитель"),
+                "value": self._duration_label(top_artist.get("listened_ms", 0)),
+                "details": (
+                    f"{self._format_number(top_artist.get('tracks', 0))} разных треков  ·  "
+                    f"{self._format_number(top_artist.get('sessions', 0))} включений"
+                ),
+            })
+
+        top_track = data.get("top_track")
+        if top_track:
+            slides.append({
+                "kicker": "ТРЕК ГОДА",
+                "title": str(top_track.get("track_name") or "Неизвестный трек"),
+                "value": self._duration_label(top_track.get("listened_ms", 0)),
+                "details": (
+                    f"{top_track.get('artist') or 'Неизвестный исполнитель'}  ·  "
+                    f"{top_track.get('album') or 'Без названия'}  ·  "
+                    f"{self._format_number(top_track.get('sessions', 0))} включений"
+                ),
+                "cover_path": top_track.get("cover_path", ""),
+            })
+
+        top_album = data.get("top_album")
+        if top_album:
+            slides.append({
+                "kicker": "АЛЬБОМ ГОДА",
+                "title": str(top_album.get("album") or "Без названия"),
+                "value": self._duration_label(top_album.get("listened_ms", 0)),
+                "details": (
+                    f"{top_album.get('artist') or 'Неизвестный исполнитель'}  ·  "
+                    f"{self._format_number(top_album.get('tracks', 0))} разных треков"
+                ),
+                "cover_path": top_album.get("cover_path", ""),
+            })
+
+        top_genres = data.get("top_genres") or []
+        if top_genres:
+            first_genre = top_genres[0]
+            slides.append({
+                "kicker": "ТВОЙ ГЛАВНЫЙ ЖАНР",
+                "title": str(first_genre.get("genre") or "Разное"),
+                "value": self._duration_label(first_genre.get("listened_ms", 0)),
+                "details": (
+                    f"В этом жанре звучало {self._format_number(first_genre.get('tracks', 0))} "
+                    "разных треков."
+                ),
+            })
+
+        top_day = data.get("top_day")
+        if top_day:
+            day_label = str(top_day.get("date") or "")
+            try:
+                day_label = datetime.strptime(day_label, "%Y-%m-%d").strftime("%d.%m.%Y")
+            except ValueError:
+                pass
+            slides.append({
+                "kicker": "САМЫЙ МУЗЫКАЛЬНЫЙ ДЕНЬ",
+                "title": day_label,
+                "value": self._duration_label(top_day.get("listened_ms", 0)),
+                "details": (
+                    f"{self._format_number(top_day.get('sessions', 0))} сессий за один день."
+                ),
+            })
+
+        top_artists = data.get("top_artists") or []
+        if len(top_artists) > 1:
+            slides.append({
+                "kicker": "ТВОЯ ПЯТЁРКА ИСПОЛНИТЕЛЕЙ",
+                "title": "Кого ты слушал чаще всего",
+                "value": "",
+                "details": "",
+                "tracks": [
+                    {
+                        "title": item.get("artist", "Неизвестный исполнитель"),
+                        "artist": "",
+                        "listened_ms": item.get("listened_ms", 0),
+                    }
+                    for item in top_artists[:5]
+                ],
+            })
+
+        top_tracks = data.get("top_tracks") or []
+        if top_tracks:
+            slides.append({
+                "kicker": "ТВОЙ САУНДТРЕК ГОДА",
+                "title": "Песни, которые звучали чаще всего",
+                "value": "",
+                "details": "Подборка играет в фоне, пока ты листаешь итоги.",
+                "tracks": [
+                    {
+                        "title": item.get("track_name", "Неизвестный трек"),
+                        "artist": item.get("artist", "Неизвестный исполнитель"),
+                        "listened_ms": item.get("listened_ms", 0),
+                    }
+                    for item in top_tracks[:5]
+                ],
+            })
+
+        slides.append({
+            "kicker": f"СПАСИБО ЗА {year} ГОД",
+            "title": "До новых музыкальных открытий",
+            "value": total_label,
+            "details": "Твои итоги останутся в истории Local Music.",
+        })
+        return slides
+
+    def set_data(self, data: dict) -> None:
+        self._data = dict(data or {})
+        self._slides = self._build_slides(self._data)
+        self._slide_index = 0
+        self._render_slide(animate=False)
+        self.playback_note.setText(
+            "В фоне играет твоя подборка самых прослушиваемых песен."
+            if self._data.get("has_data")
+            else "Когда появится история прослушиваний, здесь будет музыкальная подборка."
+        )
+        self.playback_requested.emit(self._data)
+
+    def _clear_tracks(self) -> None:
+        while self.tracks_layout.count():
+            item = self.tracks_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+    def _render_slide(self, *, animate: bool = True) -> None:
+        if not self._slides:
+            return
+        slide = self._slides[self._slide_index]
+        self.slide_kicker.setText(str(slide.get("kicker") or ""))
+        self.slide_title.setText(str(slide.get("title") or ""))
+        self.slide_value.setText(str(slide.get("value") or ""))
+        self.slide_value.setVisible(bool(slide.get("value")))
+        self.slide_details.setText(str(slide.get("details") or ""))
+        self.slide_details.setVisible(bool(slide.get("details")))
+
+        cover_path = str(slide.get("cover_path") or "")
+        pixmap = QPixmap(cover_path) if cover_path and Path(cover_path).is_file() else QPixmap()
+        if not pixmap.isNull():
+            self.cover.setPixmap(
+                pixmap.scaled(
+                    184, 184,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+            self.cover.show()
+        else:
+            self.cover.clear()
+            self.cover.hide()
+
+        self._clear_tracks()
+        tracks = slide.get("tracks") or []
+        for index, item in enumerate(tracks, 1):
+            title = str(item.get("title") or "Неизвестный трек")
+            artist = str(item.get("artist") or "")
+            duration = self._duration_label(item.get("listened_ms", 0))
+            line = QLabel(
+                f"{index:02d}   {title}"
+                + (f"  ·  {artist}" if artist else "")
+                + f"     —     {duration}"
+            )
+            line.setObjectName("YearRecapTrackLine")
+            line.setWordWrap(True)
+            self.tracks_layout.addWidget(line)
+        self.tracks_frame.setVisible(bool(tracks))
+
+        total = len(self._slides)
+        self.progress_label.setText(f"{self._slide_index + 1:02d} / {total:02d}")
+        self.previous_button.setEnabled(self._slide_index > 0)
+        self.next_button.setEnabled(self._slide_index < total - 1)
+        self.next_button.setText("Завершить →" if self._slide_index == total - 1 else "Дальше →")
+        if animate:
+            self._slide_animation.stop()
+            self._slide_animation.setStartValue(0.78)
+            self._slide_animation.setEndValue(1.0)
+            self._slide_animation.start()
+        else:
+            self._slide_effect.setOpacity(1.0)
+
+    def next_slide(self) -> None:
+        if self._slide_index < len(self._slides) - 1:
+            self._slide_index += 1
+            self._render_slide()
+
+    def previous_slide(self) -> None:
+        if self._slide_index > 0:
+            self._slide_index -= 1
+            self._render_slide()
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Right:
+            self.next_slide()
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Left:
+            self.previous_slide()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class YearlyRecapTaskSignals(QObject):
+    finished = pyqtSignal(int, int, object, object, str)
+
+
+class YearlyRecapTask(QRunnable):
+    def __init__(self, generation: int, requested_year: Optional[int]):
+        super().__init__()
+        self.generation = int(generation)
+        self.requested_year = requested_year
+        self.signals = YearlyRecapTaskSignals()
+
+    def run(self) -> None:
+        conn = None
+        try:
+            conn = db_connect()
+            years = fetch_available_years(conn)
+            if self.requested_year is not None and int(self.requested_year) in years:
+                selected_year = int(self.requested_year)
+            elif years:
+                selected_year = int(years[0])
+            else:
+                selected_year = int(self.requested_year or datetime.now().year)
+            data = fetch_yearly_recap(conn, selected_year)
+            self.signals.finished.emit(
+                self.generation, selected_year, years, data, ""
+            )
+        except Exception as exc:
+            self.signals.finished.emit(
+                self.generation,
+                int(self.requested_year or datetime.now().year),
+                [],
+                {},
+                str(exc),
+            )
+        finally:
+            if conn is not None:
+                conn.close()
+
+
 class MainWindow(QMainWindow):
     vlc_init_completed = pyqtSignal(object, object)
     def __init__(self):
@@ -5441,6 +5975,8 @@ class MainWindow(QMainWindow):
         self._scan_task = None
         self._cover_repair_task = None
         self._online_cover_repair_task = None
+        self._yearly_recap_generation = 0
+        self._yearly_recap_task = None
 
         self._settings_timer = QTimer(self)
         self._settings_timer.setSingleShot(True)
@@ -5481,6 +6017,7 @@ class MainWindow(QMainWindow):
         self.sidebar.home_clicked.connect(self.show_home)
         self.sidebar.collection_clicked.connect(self.show_albums)
         self.sidebar.history_clicked.connect(self.show_history)
+        self.sidebar.yearly_recap_clicked.connect(self.show_yearly_recap)
         self.sidebar.search_clicked.connect(self.show_search)
         self.sidebar.favorites_clicked.connect(self.show_favorites)
         self.sidebar.folder_clicked.connect(self.choose_music_folder)
@@ -5528,6 +6065,9 @@ class MainWindow(QMainWindow):
         self.history_page = ListeningHistoryPage()
         self.history_page.track_activated.connect(self.play_history_path)
         self.history_page.artist_clicked.connect(self.search_now)
+        self.yearly_recap_page = YearlyRecapPage()
+        self.yearly_recap_page.year_selected.connect(self.load_yearly_recap)
+        self.yearly_recap_page.playback_requested.connect(self._start_yearly_recap_playback)
         self.favorites_page = FavoritesPage(self.music_folder)
         self.favorites_page.track_clicked.connect(self.play_favorite_index)
         self.favorites_page.track_list.favorite_changed.connect(self._track_favorite_changed)
@@ -5550,6 +6090,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.home)
         self.stack.addWidget(self.album_page)
         self.stack.addWidget(self.history_page)
+        self.stack.addWidget(self.yearly_recap_page)
         self.stack.addWidget(self.favorites_page)
         self.stack.addWidget(self.now_playing_page)
         content_layout.addWidget(self.stack, 1)
@@ -5978,6 +6519,93 @@ class MainWindow(QMainWindow):
         self.sidebar.set_active(self.sidebar.btn_history)
         self.history_page.refresh()
 
+    def show_yearly_recap(self) -> None:
+        self.stack.setCurrentWidget(self.yearly_recap_page)
+        self.sidebar.set_active(self.sidebar.btn_yearly)
+        self.load_yearly_recap(self.yearly_recap_page.selected_year())
+
+    def load_yearly_recap(self, year: Optional[int] = None) -> None:
+        self._yearly_recap_generation += 1
+        generation = self._yearly_recap_generation
+        self.yearly_recap_page.set_loading()
+        task = YearlyRecapTask(generation, year)
+        self._yearly_recap_task = task
+        task.signals.finished.connect(self._yearly_recap_loaded)
+        QThreadPool.globalInstance().start(task, 1)
+
+    def _yearly_recap_loaded(
+        self,
+        generation: int,
+        year: int,
+        years: list,
+        data: dict,
+        error: str,
+    ) -> None:
+        if generation != self._yearly_recap_generation:
+            return
+        self._yearly_recap_task = None
+        if error:
+            self.yearly_recap_page.set_error(error)
+            self.statusBar().showMessage(f"Не удалось подготовить итоги года: {error}", 7000)
+            return
+        self.yearly_recap_page.set_years(years, year)
+        self.yearly_recap_page.set_data(data)
+        if data.get("has_data"):
+            self.statusBar().showMessage(f"Итоги прослушиваний за {year} год готовы.", 4000)
+        else:
+            self.statusBar().showMessage(f"За {year} год пока нет сохранённых прослушиваний.", 5000)
+
+    def _start_yearly_recap_playback(self, data: dict) -> None:
+        if not data or not data.get("has_data"):
+            return
+        if not self._music_folder_configured or not self.music_folder.exists():
+            self.yearly_recap_page.playback_note.setText(
+                "Выбери доступную папку с музыкой, чтобы включить песни из итогов."
+            )
+            return
+
+        playable = []
+        root = self.music_folder.resolve()
+        for item in data.get("top_tracks") or []:
+            track = dict(item)
+            raw_path = str(track.get("file_path") or "")
+            if not raw_path:
+                continue
+            try:
+                path = Path(raw_path).resolve()
+                if not path.is_file():
+                    continue
+                relative = path.relative_to(root)
+            except (OSError, ValueError):
+                continue
+            track["file_path"] = str(path)
+            track["relative_path"] = relative.as_posix()
+            track["track_name"] = track.get("track_name") or "Неизвестный трек"
+            track["track_artist"] = track.get("track_artist") or track.get("artist") or "Неизвестный исполнитель"
+            track["artist"] = track.get("artist") or track["track_artist"]
+            track["album"] = track.get("album") or "Без названия"
+            track["cover_path"] = track.get("cover_path") or ""
+            playable.append(track)
+
+        if not playable:
+            self.yearly_recap_page.playback_note.setText(
+                "Итоги готовы, но файлы из годовой подборки не найдены в выбранной папке."
+            )
+            self.statusBar().showMessage(
+                "Не удалось запустить фоновую подборку: локальные файлы не найдены.",
+                6000,
+            )
+            return
+
+        self._set_queue(playable, 0, False)
+        self.yearly_recap_page.playback_note.setText(
+            f"В фоне играет годовая подборка · {len(playable)} треков."
+        )
+        self.statusBar().showMessage(
+            f"Запущена годовая подборка: {len(playable)} самых прослушиваемых треков.",
+            5000,
+        )
+
     def show_favorites(self) -> None:
         self.stack.setCurrentWidget(self.favorites_page)
         self.sidebar.set_active(self.sidebar.btn_favorites)
@@ -5989,7 +6617,7 @@ class MainWindow(QMainWindow):
         self._now_playing_return_button = next(
             (button for button in (
                 self.sidebar.btn_home, self.sidebar.btn_collection, self.sidebar.btn_history,
-                self.sidebar.btn_search, self.sidebar.btn_favorites
+                self.sidebar.btn_yearly, self.sidebar.btn_search, self.sidebar.btn_favorites
             ) if button.isChecked()),
             None
         )
@@ -6473,6 +7101,8 @@ class MainWindow(QMainWindow):
                 queued["listened_ms"] = track_total_ms
         if self.stack.currentWidget() is self.history_page:
             self.history_page.refresh()
+        if self.stack.currentWidget() is self.yearly_recap_page:
+            self.load_yearly_recap(self.yearly_recap_page.selected_year())
 
     def _select_first_track(self) -> bool:
         """Select a sensible default track without opening VLC or starting playback."""
