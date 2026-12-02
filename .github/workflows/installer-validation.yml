@@ -12,6 +12,7 @@ on:
       - feature/visual-foundation-audit
       - feature/final-polish-stability
       - feature/interface-interactions
+      - feature/yearly-recap
   pull_request:
     branches:
       - fix/various-artist-covers-and-installer-default
@@ -23,6 +24,7 @@ on:
       - feature/autoplay-favorite-and-branding
       - feature/visual-foundation-audit
       - feature/interface-interactions
+      - feature/final-polish-stability
   workflow_dispatch:
 
 permissions:

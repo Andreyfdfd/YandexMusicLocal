@@ -16,6 +16,7 @@ on:
       - feature/autoplay-favorite-and-branding
       - feature/final-polish-stability
       - feature/interface-interactions
+      - feature/yearly-recap
   pull_request:
     branches:
       - main
@@ -29,6 +30,7 @@ on:
       - feature/autoplay-favorite-and-branding
       - feature/visual-foundation-audit
       - feature/interface-interactions
+      - feature/final-polish-stability
 
 jobs:
   validate:
