@@ -5419,6 +5419,10 @@ class YearlyRecapPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        # The yearly recap is transparent over MainWindow.content_background.
+        # It deliberately does not own another wave widget/timer: the same
+        # WaveBackground instance and phase stay alive behind every stacked page.
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self._data: dict = {}
         self._slides: list[dict] = []
         self._slide_index = 0
@@ -5528,9 +5532,10 @@ class YearlyRecapPage(QWidget):
         self.setStyleSheet(
             """
             #YearRecapCard {
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #24221b, stop:0.55 #1b1b20, stop:1 #151519);
-                border: 1px solid #554822;
+                /* Semi-transparent dark glass lets the shared live wave show
+                   through without competing with the slide text and artwork. */
+                background: rgba(17, 15, 10, 104);
+                border: 1px solid rgba(112, 91, 34, 178);
                 border-radius: 24px;
             }
             #YearRecapEyebrow, #YearRecapKicker {
@@ -6023,6 +6028,8 @@ class MainWindow(QMainWindow):
         self.sidebar.folder_clicked.connect(self.choose_music_folder)
         root.addWidget(self.sidebar)
 
+        # A single animated wave canvas sits behind the entire page stack.
+        # YearlyRecapPage remains transparent and reveals this exact live phase.
         content = WaveBackground()
         self.content_background = content
         content.setObjectName("Content")
